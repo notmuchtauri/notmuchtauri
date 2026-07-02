@@ -316,7 +316,7 @@ impl NotMuchWrapper {
         };
 
         let tag_arg = format!("{}{}", prefix, tag);
-        let id_arg = format!("{}", thread_ids.join(" "));
+        let id_arg = format!("thread:{}", thread_ids.join(" thread:"));
         let output = Command::new("notmuch")
             .args(["tag", &tag_arg, "--", &id_arg])
             .output()
