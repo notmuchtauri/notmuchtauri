@@ -43,14 +43,15 @@ Ce fichier suit l'avancement du développement. Chaque tâche doit être validé
 
 ## Phase 4 : Polissage et UX (La "Finition")
 - [x] **Tâche 10 : Gestion des pièces jointes**
-  - Parsing des attachments.
-  - Ouverture des fichiers via l'OS.
-  - Inline pdf avec pdfjs dans une modal
+  - [ ] Ouverture des fichiers via l'OS.
+  - [ ] Inline pdf avec pdfjs dans une modal
 - [ ] **Tâche 11 : Polissage UX et optimisations**
-  - Raccourcis clavier.
-  - Design final.
+  - [ ] Raccourcis clavier.
+  - [ ] Suppression several selected thread
+  - [ ] Spam several selected thread
+  - [ ] Expand folder of default selected folder
+  - [x] Design final.
 - [x] **Tâche 12 : Transformer en ICS un message**
 - [x] **Tâche 13 : Transformer en tâche un message** https://www.rememberthemilk.com/services/email/
 - [x] **Tâche 14 : une unique instance**
 - [x] ** Refresh new mail every é minutes**
-- [ ] To get push, notifications when new email arrive, I use a personal version of [node-imapnotify](https://github.com/barais/node-imapnotify) based on the initial version of [node-imapnotify](https://github.com/a-sk/node-imapnotify/).
