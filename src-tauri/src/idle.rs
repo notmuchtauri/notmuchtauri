@@ -1,14 +1,13 @@
-use async_imap::extensions::idle::IdleResponse::*; // <-- IMPORT CRUCIAL
+use async_imap::extensions::idle::IdleResponse::*;
+use async_tls::TlsConnector; // <-- IMPORT CRUCIAL
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::process::Command;
 use tokio::time;
-use async_imap::extensions::idle::IdleResponse::*;
-use futures::StreamExt;
 
-use async_std::{net::TcpStream, task, task::sleep};
+use async_std::{net::TcpStream};
 
 #[derive(Debug, Clone)]
 struct ImapAccount {
@@ -110,8 +109,8 @@ async fn get_password(account: &ImapAccount) -> Result<String, String> {
 async fn trigger_sync(account_name: &str, app_handle: &AppHandle) {
     println!("[IDLE: {}] ⚡ Lancement de la synchronisation mbsync + notmuch...", account_name);
     
-    let sync_cmd = "sem --fg -j 1 --id mbsync '/usr/bin/mbsync -a' ; sem -j 1 --fg --id notmuch '/usr/bin/notmuch new --quiet'";
-    
+    let sync_cmd = "sem --fg -j 1 --id mbsync '/usr/bin/mbsync -l' ".to_string() + account_name + " ; sem -j 1 --fg --id notmuch '/usr/bin/notmuch new --quiet'";
+    println!("[IDLE: {}] 🔄 Commande de synchronisation: {}", account_name, sync_cmd);
     let status = Command::new("sh")
         .arg("-c")
         .arg(sync_cmd)
@@ -166,7 +165,8 @@ async fn start_idle_worker(account: ImapAccount, app_handle: AppHandle) {
 
         // 2. Négociation TLS par-dessus le tunnel TCP
         println!("[IDLE: {}] 🔒 Négociation de la couche TLS...", acc_name);
-        let tls = async_native_tls::TlsConnector::new();
+//        let tls = async_native_tls::TlsConnector::new();
+        let tls  = TlsConnector::default();
         let tls_stream = match tls.connect(&account.host, tcp_stream).await {
             Ok(s) => s,
             Err(e) => {

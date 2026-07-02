@@ -28,6 +28,7 @@ export interface MaildirStoreConfig {
      name: string,
      path: string,
     inbox: string,
+    accountname:string,
 }
 
 export interface LlmConfig {

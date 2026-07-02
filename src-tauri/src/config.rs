@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::error::Error;
 use std::fs;
 use std::path::PathBuf;
@@ -53,6 +54,7 @@ pub struct MaildirStoreConfig {
     pub name: String,
     pub path: String,
     pub inbox: String,
+    pub accountname: Option<String>, 
 }
 
 impl Default for AppConfig {
@@ -77,6 +79,21 @@ impl Default for AppConfig {
         }
     }
 }
+
+// Structures temporaires pour le parsing de mbsyncrc
+#[derive(Debug, Default)]
+struct TempMaildirStore {
+    name: String,
+    path: String,
+    inbox: String,
+}
+
+#[derive(Debug, Default)]
+struct TempChannel {
+    far: String,
+    near: String,
+}
+
 
 pub struct ConfigManager;
 
@@ -106,7 +123,7 @@ fn resolve_config_path(custom_path: &Option<String>, default_filename: &str) -> 
     }
 
       /// Parse le fichier .mbsyncrc pour extraire les MaildirStore
-     fn parse_mbsyncrc(file_path: Option<PathBuf>) -> Vec<MaildirStoreConfig> {
+ /*     fn parse_mbsyncrc(file_path: Option<PathBuf>) -> Vec<MaildirStoreConfig> {
         let mut stores = Vec::new();
         
         if let Some(path) = file_path {
@@ -157,7 +174,133 @@ fn resolve_config_path(custom_path: &Option<String>, default_filename: &str) -> 
             }
         }
         stores
+    }*/
+
+       /// Nettoie les valeurs lues (enlève les guillemets et les deux-points ex: ":main-remote:" -> "main-remote")
+    fn clean_val(val: &str) -> String {
+        val.trim().trim_matches('"').trim_matches(':').to_string()
     }
+     fn parse_mbsyncrc(file_path: Option<PathBuf>) -> Vec<MaildirStoreConfig> {
+        let mut raw_maildirs: Vec<TempMaildirStore> = Vec::new();
+        let mut raw_imap_stores: HashMap<String, String> = HashMap::new(); // StoreName -> AccountName
+        let mut raw_channels: Vec<TempChannel> = Vec::new();
+
+        if let Some(path) = file_path {
+            if let Ok(content) = fs::read_to_string(path) {
+                let mut current_block_type = "";
+                let mut current_maildir = TempMaildirStore::default();
+                let mut current_imap_store_name = String::new();
+                let mut current_imap_account_name = String::new();
+                let mut current_channel = TempChannel::default();
+
+                // Fonction utilitaire pour sauvegarder le bloc précédent avant d'en commencer un nouveau
+                let mut save_block = |block_type: &mut &str,
+                                      maildir: &mut TempMaildirStore,
+                                      imap_store: &mut String,
+                                      imap_acc: &mut String,
+                                      channel: &mut TempChannel,
+                                      raw_maildirs: &mut Vec<TempMaildirStore>,
+                                      raw_imap_stores: &mut HashMap<String, String>,
+                                      raw_channels: &mut Vec<TempChannel>| {
+                    match *block_type {
+                        "MaildirStore" => {
+                            if !maildir.name.is_empty() {
+                                raw_maildirs.push(std::mem::take(maildir));
+                            }
+                        }
+                        "IMAPStore" => {
+                            if !imap_store.is_empty() && !imap_acc.is_empty() {
+                                raw_imap_stores.insert(imap_store.clone(), imap_acc.clone());
+                                *imap_store = String::new();
+                                *imap_acc = String::new();
+                            }
+                        }
+                        "Channel" => {
+                            if !channel.near.is_empty() && !channel.far.is_empty() {
+                                raw_channels.push(std::mem::take(channel));
+                            }
+                        }
+                        _ => {}
+                    }
+                    *block_type = "";
+                };
+
+                // PASSE 1 : Collecte de tous les blocs dans le fichier
+                for line in content.lines() {
+                    let line = line.trim();
+                    if line.is_empty() || line.starts_with('#') {
+                        continue;
+                    }
+
+                    let parts: Vec<&str> = line.split_whitespace().collect();
+                    if parts.len() < 2 { continue; }
+
+                    let key = parts[0];
+                    let val = Self::clean_val(parts[1]);
+
+                    match key {
+                        "MaildirStore" => {
+                            save_block(&mut current_block_type, &mut current_maildir, &mut current_imap_store_name, &mut current_imap_account_name, &mut current_channel, &mut raw_maildirs, &mut raw_imap_stores, &mut raw_channels);
+                            current_block_type = "MaildirStore";
+                            current_maildir.name = val;
+                        }
+                        "IMAPStore" => {
+                            save_block(&mut current_block_type, &mut current_maildir, &mut current_imap_store_name, &mut current_imap_account_name, &mut current_channel, &mut raw_maildirs, &mut raw_imap_stores, &mut raw_channels);
+                            current_block_type = "IMAPStore";
+                            current_imap_store_name = val;
+                        }
+                        "Channel" => {
+                            save_block(&mut current_block_type, &mut current_maildir, &mut current_imap_store_name, &mut current_imap_account_name, &mut current_channel, &mut raw_maildirs, &mut raw_imap_stores, &mut raw_channels);
+                            current_block_type = "Channel";
+                        }
+                        "Path" if current_block_type == "MaildirStore" => {
+                            current_maildir.path = val;
+                        }
+                        "Inbox" if current_block_type == "MaildirStore" => {
+                            current_maildir.inbox = val;
+                        }
+                        "Account" if current_block_type == "IMAPStore" => {
+                            current_imap_account_name = val;
+                        }
+                        // Gère l'ancienne syntaxe (Master/Slave) et la nouvelle (Far/Near)
+                        "Far" | "Master" if current_block_type == "Channel" => {
+                            current_channel.far = val;
+                        }
+                        "Near" | "Slave" if current_block_type == "Channel" => {
+                            current_channel.near = val;
+                        }
+                        _ => {}
+                    }
+                }
+                // Sauvegarde le tout dernier bloc du fichier
+                save_block(&mut current_block_type, &mut current_maildir, &mut current_imap_store_name, &mut current_imap_account_name, &mut current_channel, &mut raw_maildirs, &mut raw_imap_stores, &mut raw_channels);
+            }
+        }
+
+        // PASSE 2 : Résolution des liaisons (Near -> Channel -> Far -> IMAPStore -> Account)
+        let mut result = Vec::new();
+        for maildir in raw_maildirs {
+            let mut found_account_name: Option<String> = None;
+
+            // 1. Cherche le Channel qui pointe vers ce MaildirStore comme 'Near' ou 'Slave'
+            if let Some(channel) = raw_channels.iter().find(|ch| ch.near == maildir.name) {
+                // 2. Cherche le IMAPStore correspondant à la partie 'Far' ou 'Master' de ce Channel
+                if let Some(account_name) = raw_imap_stores.get(&channel.far) {
+                    found_account_name = Some(account_name.clone());
+                }
+            }
+
+            result.push(MaildirStoreConfig {
+                name: maildir.name,
+                path: maildir.path,
+                inbox: maildir.inbox,
+                accountname: found_account_name,
+            });
+        }
+
+        result
+    }
+
 
     /// Parse le fichier .notmuch-config pour extraire le path de la database
     fn parse_notmuch_config(file_path: Option<PathBuf>) -> Option<String> {
