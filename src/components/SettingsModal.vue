@@ -39,13 +39,13 @@
             <section>
               <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4 border-b pb-2 dark:border-zinc-800">Paramètres Généraux</h3>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1">Dossier Mail Racine</label>
-                  <input v-model="localConfig.root_mail_dir" type="text" placeholder="/home/user/mail" class="form-input" />
+               <div>
+                  <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1">Fichier de configuration mbsync</label>
+                  <input v-model="localConfig.mbsyncrc_path" type="text" placeholder="~/.mbsyncrc" class="form-input" />
                 </div>
                 <div>
-                  <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1">Chemin par défaut</label>
-                  <input v-model="localConfig.default_path" type="text" placeholder="/home/user/mail/INBOX" class="form-input" />
+                  <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1">Fichier de configuration msmtprc</label>
+                  <input v-model="localConfig.msmtprc_path" type="text" placeholder="~/.msmtprc" class="form-input" />
                 </div>
                 <div>
                   <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1">Dossier d'envoi par défaut</label>
@@ -216,37 +216,8 @@
 <script setup lang="ts">
 import { ref, PropType } from 'vue';
 import { invoke } from '@tauri-apps/api/core'; // Ou '@tauri-apps/api/tauri' selon la v1 ou v2
+import { AppConfig } from '../types';
 
-export interface AccountConfig{
-  id:string,
-  label: string,
-  email: string,
-  sent_folder?:string
-}
-
-export interface LlmConfig {
-  api_url: string;
-  api_key: string;
-  model: string;
-}
-
-export interface ShortcuConfig {
-   shortcut: string,
-   text: string
-}
-
-export interface AppConfig {
-  root_mail_dir: string;
-  default_path: string;
-  limit:number,
-  accounts: AccountConfig[]
-  default_sent_folder:string,
-  rmtmmail?: string
-  lthostport?: string
-  calendaremail:string
-  llm: LlmConfig | null;  
-  shortcuts: ShortcuConfig[];
-}
 
 const props = defineProps({
   config: {
@@ -263,8 +234,10 @@ const isOpen = ref(false);
 const isSaving = ref(false);
 
 const localConfig = ref<AppConfig>({
-  root_mail_dir: '',
-  default_path: '',
+  root_mail_dir:'',
+  notmuch_config_path:'',
+   mbsyncrc_path: '',
+  msmtprc_path: '',
   limit: 1000,
   accounts: [],
   default_sent_folder: '',
@@ -321,7 +294,8 @@ const addAccount = () => {
     id: crypto.randomUUID(), 
     label: '',
     email: '',
-    sent_folder: undefined
+    sent_folder: undefined,
+    is_default:false
   });
 };
 
@@ -338,8 +312,11 @@ const saveConfig = async () => {
 
     // Assainissement des données avant envoi à Rust
     const payloadToSave: AppConfig = {
+      mbsyncrc_path: localConfig.value.mbsyncrc_path || '',
+      msmtprc_path: localConfig.value.msmtprc_path || '',
       root_mail_dir: localConfig.value.root_mail_dir || '',
-      default_path: localConfig.value.default_path || '',
+      notmuch_config_path: localConfig.value.notmuch_config_path || '',
+
       limit: localConfig.value.limit || 1000,
       default_sent_folder: localConfig.value.default_sent_folder || 'Sent',
       calendaremail: localConfig.value.calendaremail || '',
@@ -363,7 +340,7 @@ const saveConfig = async () => {
     };
 
     // Appel à la commande backend Rust
-    await invoke('set_config', { config: payloadToSave });
+    await invoke('save_config', { config: payloadToSave });
 
     emit('config-saved', payloadToSave);
     closeModal();

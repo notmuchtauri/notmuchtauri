@@ -21,7 +21,14 @@ export interface AccountConfig{
   id:string,
   label: string,
   email: string,
-  sent_folder?:string
+  sent_folder?:string,
+  is_default:boolean
+}
+export interface MaildirStoreConfig {
+     name: string,
+     path: string,
+    inbox: string,
+    accountname:string,
 }
 
 export interface LlmConfig {
@@ -36,8 +43,14 @@ export interface ShortcuConfig {
 }
 
 export interface AppConfig {
+  
+  notmuch_config_path?:string,
+  mbsyncrc_path?: string,
+  msmtprc_path?: string,
+  maildir_stores?: MaildirStoreConfig[],
+
   root_mail_dir: string;
-  default_path: string;
+//  default_path: string;
   limit:number,
   accounts: AccountConfig[]
   default_sent_folder:string,
@@ -47,6 +60,11 @@ export interface AppConfig {
   llm: LlmConfig | null;  
   shortcuts: ShortcuConfig[];
 }
+
+  export interface SearchResult {
+       messages: Message[],
+      total: number,
+  }
 
 export interface Thread {
   id: string;

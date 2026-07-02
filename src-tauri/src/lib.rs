@@ -6,12 +6,13 @@ mod folder_scan;
 mod llm;
 mod msmtp;
 mod notmuch;
+mod idle;
 use config::{AppConfig, ConfigManager};
-use folder_scan::{FolderNode, FolderScanner};
+use folder_scan::{FolderNode,FolderScanner};
 use msmtp::{EmailPayload, MSMTPWrapper};
 use notmuch::{AddressMatch, Message, NotMuchWrapper, ReplyData};
-
-use crate::{llm::LLMWrapper, notmuch::ThreadDto};
+use crate::{idle::start_imap_idle_daemons, llm::LLMWrapper, notmuch::{SearchResult, ThreadDto}};
+use std::path::Path;
 
 #[tauri::command]
 fn get_config() -> Result<AppConfig, String> {
@@ -23,22 +24,67 @@ fn save_config(config: AppConfig) -> Result<(), String> {
     ConfigManager::save(&config).map_err(|e| e.to_string())
 }
 
+/// Fonction principale pour scanner un ou plusieurs chemins racines
 #[tauri::command]
-fn scan_mail_folders(root_path: String) -> Result<Vec<FolderNode>, String> {
-    let path = std::path::Path::new(&root_path);
-    FolderScanner::scan(path).map_err(|e| e.to_string())
+ fn scan_mail_folders(notmuchroot: &str, rootpaths: Vec<&str>) -> Result<Vec<FolderNode>, String> {
+    let mut roots = Vec::new();
+
+    for root_path in rootpaths {
+        let path = Path::new(root_path);
+        let mut root1= FolderNode {
+            name: root_path.to_string().replace(notmuchroot, "").replace("/", ""),
+            path: root_path.to_string(),
+            is_maildir: false,
+            children: Vec::new(),
+        };
+
+        // On ignore les chemins invalides ou qui ne sont pas des dossiers
+        if !path.exists() || !path.is_dir() {
+            eprintln!("Dossier ignoré (introuvable) : {}", root_path);
+            continue;
+        }
+
+        // On extrait le nom du dossier racine (ex: "IRISA" pour "/home/user/mail/IRISA")
+        let name = path.file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| root_path.to_string());
+
+        // On lance le parcours récursif
+        let children = FolderScanner::scan(path);
+        if children.is_err() {
+            eprintln!("Erreur lors du scan de {}: {}", root_path, children.unwrap_err());
+            continue;
+        } else {
+    
+            let children = children.unwrap();
+            if children.is_empty() {
+                eprintln!("Aucun sous-dossier trouvé dans {}", root_path);
+            } else  {
+                for child in children.iter() {
+                    root1.children.push(child.clone());
+                }
+            }
+        }
+                roots.push(root1);
+
+    }
+
+    Ok(roots)
 }
+
 
 #[tauri::command]
 fn search_messages(
     query: String,
     limit: Option<u32>,
     sort: Option<String>,
-) -> Result<Vec<Message>, String> {
+    offset: Option<i32>
+) -> Result<SearchResult, String> {
     let sort_ref = sort.as_deref();
-    let raw_data = NotMuchWrapper::search(&query, limit, sort_ref).map_err(|e| e.to_string())?;
+    let raw_data = NotMuchWrapper::search(&query, limit, sort_ref,offset).map_err(|e| e.to_string())?;
 
-    let flattened_messages = raw_data
+
+     let flattened_messages = raw_data.messages
         .into_iter()
         .map(|elem| Message {
             id: elem.thread,
@@ -52,13 +98,13 @@ fn search_messages(
             has_attachments: false,
         })
         .collect();
-
-    Ok(flattened_messages)
+        let res =         SearchResult { messages: flattened_messages, total: raw_data.total };
+    Ok(res)
 }
 
 #[tauri::command]
-fn get_message_details(id: String) -> Result<Vec<ThreadDto>, String> {
-    NotMuchWrapper::get_thread_details(&id).map_err(|e| e.to_string())
+fn get_message_details(id: String,exclude:bool) -> Result<Vec<ThreadDto>, String> {
+    NotMuchWrapper::get_thread_details(&id,exclude).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -74,6 +120,10 @@ fn save_message_part(message_id: &str, part_id: u32, output_path: &str) -> Resul
 #[tauri::command]
 fn modify_message_tag(message_id: &str, tag: &str, action: &str) -> Result<(), String> {
     NotMuchWrapper::modify_message_tag(&message_id, &tag, &action).map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn modify_thread_tag(thread_ids: Vec<&str>, tag: &str, action: &str) -> Result<(), String> {
+    NotMuchWrapper::modify_thread_tag(thread_ids, &tag, &action).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -92,8 +142,8 @@ fn get_reply_data(
     NotMuchWrapper::get_reply_data(message_id, reply_mode, message).map_err(|e| e.to_string())
 }
 #[tauri::command]
-fn lookup_address(query: String, limit: usize) -> Result<Vec<AddressMatch>, String> {
-    NotMuchWrapper::lookup_address_limited(&query, limit).map_err(|e| e.to_string())
+async fn lookup_address(query: String, limit: usize) -> Result<Vec<AddressMatch>, String> {
+    NotMuchWrapper::lookup_address_limited(&query, limit).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -142,6 +192,16 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {}))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .setup(|_app| {
+            // Lance la tâche de fond (Daemon) Outbox de façon non bloquante
+            tauri::async_runtime::spawn(async {
+                MSMTPWrapper::process_outbox_daemon().await;
+            });
+             let app_handle = _app.handle().clone();
+            start_imap_idle_daemons(app_handle);
+
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             greet,
             search_messages,
@@ -152,6 +212,7 @@ pub fn run() {
             get_message_part,
             save_message_part,
             modify_message_tag,
+            modify_thread_tag,
             send_email,
             get_reply_data,
             lookup_address,

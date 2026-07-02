@@ -3,9 +3,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::error::Error;
 use std::fs;
-use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
-
+use tokio::io::AsyncBufReadExt;
 // --- RAW NOTMUCH MODELS ---
 #[derive(Serialize, Deserialize)]
 pub struct AddressMatch {
@@ -149,6 +148,20 @@ pub struct ReplyData {
     pub bodyhtml: String,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResult {
+    pub messages: Vec<Message>,
+    pub total: usize,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResultMessagInternal {
+    pub messages: Vec<MessagElement>,
+    pub total: usize,
+}
+
 pub struct NotMuchWrapper;
 
 impl NotMuchWrapper {
@@ -156,11 +169,31 @@ impl NotMuchWrapper {
         Command::new("notmuch").arg("--version").output().is_ok()
     }
 
+    /// Returns the total number of messages matching a query using `notmuch count`
+    pub fn count_messages(query: &str) -> Result<usize, Box<dyn Error>> {
+        let output = Command::new("notmuch").arg("count").arg(query).output()?;
+
+        if !output.status.success() {
+            return Err("notmuch count failed".into());
+        }
+
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+
+        // notmuch count returns a simple number as a string
+        let count = stdout
+            .parse::<usize>()
+            .map_err(|_| "Failed to parse count result as number")?;
+
+        Ok(count)
+    }
+
     pub fn search(
         query: &str,
         limit: Option<u32>,
         sort: Option<&str>,
-    ) -> Result<Messag, Box<dyn Error>> {
+        offset: Option<i32>,
+    ) -> Result<SearchResultMessagInternal, Box<dyn Error>> {
+        let total = Self::count_messages(query)?;
         let mut cmd = Command::new("notmuch");
         cmd.arg("search").arg("--format=json");
 
@@ -171,9 +204,14 @@ impl NotMuchWrapper {
         if let Some(s) = sort {
             cmd.arg("--sort").arg(s);
         }
+        if let Some(offset1) = offset {
+            if offset1 > 0 {
+                cmd.arg("--offset").arg(offset1.to_string());
+            }
+        }
 
         cmd.arg(query);
-        println!("Executing command: {:?}", query);
+        //        println!("Executing command: {:?}", query);
 
         let output: std::process::Output = cmd.output()?;
 
@@ -184,23 +222,33 @@ impl NotMuchWrapper {
 
         let stdout = String::from_utf8_lossy(&output.stdout);
         if stdout.trim().is_empty() {
-            return Ok(vec![]);
+            return Ok(SearchResultMessagInternal {
+                messages: vec![],
+                total: 0,
+            });
         }
 
         let messages: Messag = serde_json::from_str(&stdout)?;
-        Ok(messages)
+        let total = total;
+        return Ok(SearchResultMessagInternal {
+            messages: messages,
+            total: total,
+        });
     }
 
-    pub fn get_thread_details(thread_id: &str) -> Result<Vec<ThreadDto>, Box<dyn Error>> {
+    pub fn get_thread_details(thread_id: &str, showexcluded:bool) -> Result<Vec<ThreadDto>, Box<dyn Error>> {
         let mut cmd = Command::new("notmuch");
 
-        cmd.arg("show")
-            .arg("--format=json")
-            .arg("--sort=newest-first")
+        cmd.arg("show").arg("--format=json");
+        if showexcluded {
+            cmd.arg("--exclude=false");
+        }    
+        cmd.arg("--sort=newest-first")
             .arg("--include-html")
             .arg(format!("thread:{}", thread_id));
 
-        let output = cmd.output();
+        println!("Executing command: {:?}", thread_id);
+        let output: Result<std::process::Output, std::io::Error> = cmd.output();
         if output.is_err() {
             return Err("notmuch show failed to fetch thread".into());
         }
@@ -259,12 +307,30 @@ impl NotMuchWrapper {
         }
     }
 
-    pub fn modify_message_tag(message_id: &str, tag: &str, action: &str) -> Result<(), String> {
-        println!(
-            "Modifying tag '{}' for message ID '{}' with action '{}'",
-            tag, message_id, action
-        );
+    pub fn modify_thread_tag(thread_ids: Vec<&str>, tag: &str, action: &str) -> Result<(), String> {
+        // action doit être "add" ou "remove"
+        let prefix = match action {
+            "add" => "+",
+            "remove" => "-",
+            _ => return Err("Action invalide, utilisez 'add' ou 'remove'".to_string()),
+        };
 
+        let tag_arg = format!("{}{}", prefix, tag);
+        let id_arg = format!("thread:{}", thread_ids.join(" thread:"));
+        let output = Command::new("notmuch")
+            .args(["tag", &tag_arg, "--", &id_arg])
+            .output()
+            .map_err(|e| format!("Erreur d'exécution notmuch: {}", e))?;
+
+        if output.status.success() {
+            Ok(())
+        } else {
+            let err = String::from_utf8_lossy(&output.stderr).into_owned();
+            Err(format!("Erreur notmuch: {}", err))
+        }
+    }
+
+    pub fn modify_message_tag(message_id: &str, tag: &str, action: &str) -> Result<(), String> {
         // action doit être "add" ou "remove"
         let prefix = match action {
             "add" => "+",
@@ -402,31 +468,31 @@ impl NotMuchWrapper {
         Ok(matches)
     }
 
-    /// Performs a lookup with a hard limit on the number of processed lines
-    pub fn lookup_address_limited(
+    pub async fn lookup_address_limited(
         query: &str,
         line_limit: usize,
     ) -> Result<Vec<AddressMatch>, Box<dyn Error>> {
-        // 1. Spawn the process and pipe stdout
-        let mut child = Command::new("notmuch-addrlookup")
+        // 1. Spawn the process asynchronously and pipe stdout
+        let mut child = tokio::process::Command::new("notmuch-addrlookup")
             .arg(query)
-            .stdout(Stdio::piped()) // Capture stdout via pipe
+            .stdout(Stdio::piped())
             .spawn()?;
 
-        // 2. Create a buffered reader from the stdout handle
+        // 2. Create an async buffered reader from the stdout handle
         let stdout_handle = child.stdout.take().ok_or("Failed to open stdout")?;
-        let reader = BufReader::new(stdout_handle);
+        let reader = tokio::io::BufReader::new(stdout_handle);
+        let mut lines = reader.lines(); // Fourni par le trait AsyncBufReadExt
 
         let mut matches = Vec::new();
         let mut lines_processed = 0;
 
-        // 3. Iterate through lines until we hit the limit or the stream ends
-        for line_result in reader.lines() {
+        // 3. Iterate through lines asynchronously
+        // next_line() attend (await) sans bloquer le thread principal
+        while let Some(line) = lines.next_line().await? {
             if lines_processed >= line_limit {
                 break; // Stop reading after n lines
             }
 
-            let line = line_result?;
             if line.trim().is_empty() {
                 continue;
             }
@@ -439,9 +505,9 @@ impl NotMuchWrapper {
             lines_processed += 1;
         }
 
-        // 4. Kill the child process to prevent it from continuing to run in background
-        // since we stopped reading the pipe, the process might hang or continue.
-        let _ = child.kill();
+        // 4. Kill the child process asynchronously
+        // Note: Dans tokio, kill() est une méthode asynchrone qui nécessite .await
+        let _ = child.kill().await;
 
         Ok(matches)
     }
@@ -476,18 +542,21 @@ pub fn prepare_reply_body(original_message: &Message) -> String {
     // We wrap the original content in a styled HTML block
     // Using a simple but clean style that works across most email clients
     format!(
-        r#"<div data-marker="__HEADERS__">
-            <blockquote style="border-left:2px solid #1010FF;margin-left:5px;padding-left:5px;color:#000;font-weight:normal;font-style:normal;text-decoration:none;font-family:Helvetica,Arial,sans-serif;font-size:12pt;">
-            <b>De: </b> {} <br>
-            <b>À: </b> {} </br>
+        r#"
+            <blockquote >
+            <b>De: </b> {}<br> 
+            <b>À: </b> {} <br>
             <b>Envoyé: </b>{}<br>
-            <b>Objet: </b>{}<br></blockquote></div>
-            <div data-marker="__QUOTED_TEXT__">
-            <blockquote style="border-left:2px solid #1010FF;margin-left:5px;padding-left:5px;color:#000;font-weight:normal;font-style:normal;text-decoration:none;font-family:Helvetica,Arial,sans-serif;font-size:12pt;">
+            <b>Objet: </b>{}</blockquote>
+            <blockquote ">
             {}
-            </blockquote></div>
+            </blockquote>
             "#,
-        from_display, to_display, date_display, subject_display, body_content
+        from_display.trim(),
+        to_display.trim(),
+        date_display.trim(),
+        subject_display.trim(),
+        body_content.trim()
     )
 }
 
