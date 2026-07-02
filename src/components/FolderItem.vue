@@ -11,7 +11,7 @@ const emit = defineEmits(['select'])
 
 // --- Logique d'Expansion ---
 // Rétracté par défaut
-const isExpanded = ref(false)
+const isExpanded = ref( props.selectedPath?.includes(props.node.path) && props.selectedPath !== props.node.path )
 
 // Vérifie si le dossier a des sous-dossiers
 const hasChildren = computed(() => {
@@ -19,6 +19,7 @@ const hasChildren = computed(() => {
 })
 
 const isSelected = computed(() => {
+  console.error("Comparing selectedPath:", props.selectedPath, "with node path1:", props.node.path); 
   return props.selectedPath === props.node.path
 })
 

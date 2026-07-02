@@ -433,7 +433,7 @@ onUnmounted(() => {
 });
 
 const deleteThread = async ()=> {
-  
+
       await invoke('modify_thread_tag', {
       threadIds: [...selectedIds.value],
       tag: "deleted",
@@ -443,6 +443,18 @@ const deleteThread = async ()=> {
     selectedIds.value.clear()
 
 }
+const spamThread = async ()=> {
+
+      await invoke('modify_thread_tag', {
+      threadIds: [...selectedIds.value],
+      tag: "spam",
+      action: 'add'
+    })
+    search();
+    selectedIds.value.clear()
+
+}
+
 
 const markAsRead = (messageId:string)=>{
   messages.value.forEach((msg) => {
@@ -554,6 +566,21 @@ const markAsRead = (messageId:string)=>{
             </svg>
             <span v-if="selectedIds.size > 0" class="text-xs font-bold">{{ selectedIds.size }}</span>
           </button>
+
+          <button 
+            title="Spam"
+            @click="spamThread"
+            class="flex items-center gap-1 p-1.5 text-orange-600 bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/40 rounded transition-colors"
+          >
+            <svg  width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Shield shape for "Protection/Filtering" -->
+  <path d="M12 2L3 7V12C3 16.4183 6.83929 20.1607 12 22C17.1607 20.1607 21 16.4183 21 12V7L12 2Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- X mark inside -->
+  <path d="M10 10L14 14M14 10L10 14" stroke="#f87171" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+            <span v-if="selectedIds.size > 0" class="text-xs font-bold">{{ selectedIds.size }}</span>
+          </button>
+
 
           <!-- Séparateur vertical discret -->
           <div class="w-px h-4 bg-gray-300 dark:bg-zinc-700 mx-1"></div>
