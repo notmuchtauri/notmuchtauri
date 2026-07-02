@@ -200,11 +200,15 @@ onMounted(async () => {
 
    // 2. Écoute l'événement émis par Rust
   unlistenMailSync = await listen("mail-synced", (accountName) => {
-    console.log("📨 Événement mail-synced reçu depuis Rust ! Lancement de la recherche...", accountName.payload);    
-    
-    // On appelle simplement la fonction search existante !
-    // Elle va récupérer les nouveaux mails et réinitialiser le timer automatique.
-    search();
+    console.error("📨 Événement mail-synced reçu depuis Rust ! Lancement de la recherche...", accountName.payload,config.value?.maildir_stores);    
+    config.value?.maildir_stores?.filter(acc => acc.accountname === accountName.payload).forEach(acc => {
+      console.error(`📨 Synchronisation terminée pour le compte ${acc.name} : ${acc.accountname} (${acc.path})`);
+      console.error(`📨 Dossier actuel : ${currentPath.value}`);
+      if (currentPath.value && currentPath.value.startsWith(acc.path)) {
+        console.error(`📨 Le dossier actuel ${currentPath.value} appartient au compte synchronisé. Relance de la recherche...`);
+        search();
+      }
+    });    
   });
 });
 
