@@ -109,7 +109,7 @@ async fn get_password(account: &ImapAccount) -> Result<String, String> {
 async fn trigger_sync(account_name: &str, app_handle: &AppHandle) {
     println!("[IDLE: {}] ⚡ Lancement de la synchronisation mbsync + notmuch...", account_name);
     
-    let sync_cmd = "sem --fg -j 1 --id mbsync '/usr/bin/mbsync -l' ".to_string() + account_name + " ; sem -j 1 --fg --id notmuch '/usr/bin/notmuch new --quiet'";
+    let sync_cmd = "sem --fg -j 1 --id mbsync '/usr/bin/mbsync -L' ".to_string() + account_name + " ; sem -j 1 --fg --id notmuch '/usr/bin/notmuch new --quiet'";
     println!("[IDLE: {}] 🔄 Commande de synchronisation: {}", account_name, sync_cmd);
     let status = Command::new("sh")
         .arg("-c")
