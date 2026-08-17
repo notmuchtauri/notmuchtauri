@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, provide, computed } from "vue";
+import { ref, onMounted, onUnmounted, provide, computed, nextTick } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import type { Message, FolderNode, AppConfig, MessageDto, SearchResult } from "./types";
 import MailDetail from "./components/MailDetail.vue";
@@ -140,7 +140,7 @@ async function searchResetPage(sort: string = "newest-first", customQuery: strin
 
 }
 
-async function search(sort: string = "newest-first", customQuery: string = "",page: number = 1) {
+async function search(sort: string = "newest-first", customQuery: string = "",page: number = currentPage.value) {
   isLoading.value = true;
   error.value = null;
   const limit = config.value?.limit? config.value?.limit:1000;
@@ -168,6 +168,7 @@ async function search(sort: string = "newest-first", customQuery: string = "",pa
 
      messages.value = response.messages;
     totalResults.value = response.total;
+        scrollToSelectedMessage();
 
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -179,8 +180,7 @@ async function search(sort: string = "newest-first", customQuery: string = "",pa
 
 function selectMessage(id: string) {
 
-  //  selectedMessageId.value = null; // Reset to trigger re-render
-
+  selectedMessageId.value = null; // Reset to trigger re-render
   selectedMessageId.value = id;
   openThread(id);
 }
@@ -424,7 +424,7 @@ function resetAutoSearchTimer() {
   autoSearchTimer = setTimeout(() => {
     // On relance la recherche sans bloquer l'UI
     search();
-  }, 120_000); 
+  },  120_000); 
 }
 
 // Nettoyage à la fermeture
@@ -462,6 +462,32 @@ const markAsRead = (messageId:string)=>{
       msg.tags = msg.tags.filter(tag => tag.toLowerCase() !== 'unread');
     }
   });
+}
+
+// Référence vers le conteneur scrollable
+const messageListRef = ref<HTMLElement | null>(null);
+
+// Fonction pour recentrer sur le message sélectionné
+async function scrollToSelectedMessage() {
+  if (!selectedMessageId.value) return;
+
+  // Attendre que Vue ait mis à jour le DOM avec la nouvelle liste
+  await nextTick();
+
+  if (messageListRef.value) {
+    // Rechercher l'élément HTML correspondant à l'ID sélectionné
+    const selectedEl = messageListRef.value.querySelector<HTMLElement>(
+      `[data-id="${selectedMessageId.value}"]`
+    );
+
+    if (selectedEl) {
+      // scrollIntoView avec block: 'center' centre l'élément verticalement
+      selectedEl.scrollIntoView({
+        block: 'center',
+        behavior: 'auto' // Utilisez 'smooth' pour une animation fluide, ou 'auto' pour un saut instantané silencieux
+      });
+    }
+  }
 }
 
 </script>
@@ -611,12 +637,14 @@ const markAsRead = (messageId:string)=>{
 
         </div>
       </div>
-      <div class="flex-1 overflow-y-auto relative">
+      <div ref="messageListRef"  class="flex-1 overflow-y-auto relative">
         <div v-if="isLoading" class="p-8 text-center text-gray-500">Searching...</div>
         <div v-else-if="error" class="p-8 text-center text-red-500">{{ error }}</div>
 
         <ul v-else class="divide-y divide-gray-100 dark:divide-zinc-800">
-          <li v-for="(msg, index) in messages" :key="msg.id" @click="handleRowClick($event, msg, index)"
+          <li v-for="(msg, index) in messages" :key="msg.id"
+           :data-id="msg.id"
+          @click="handleRowClick($event, msg, index)"
             @dblclick="selectMessage(msg.id)"
             class="relative p-4 pl-6 cursor-pointer transition-colors border-l-4 group select-none" :class="[
               // 1. STYLE SÉLECTIONNÉ
