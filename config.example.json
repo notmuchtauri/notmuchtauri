@@ -1,0 +1,27 @@
+{
+  "limit": 200,
+  "mbsyncrc_path": "~/.mbsyncrc",
+  "msmtprc_path": "~/.msmtprc",
+  "notmuch_config_path": "~/.notmuch-config",
+  "accounts": [
+    {
+      "id": "work",
+      "label": "Work account",
+      "email": "user@example.org",
+      "sent_folder": "Work/Sent",
+      "is_default": true
+    }
+  ],
+  "default_sent_folder": "Sent",
+  "rmtmmail": "",
+  "lthostport": "http://localhost:8081",
+  "calendaremail": "",
+  "llm": {
+    "api_url": "https://api.example.com/v1/chat/completions",
+    "api_key": "",
+    "model": ""
+  },
+  "shortcuts": [
+    { "shortcut": "\\sumup", "text": "Summarize this mail thread" }
+  ]
+}
