@@ -166,11 +166,6 @@ NotMuchWrapper::lookup_address(query).map_err(|e| e.to_string())
  }*/
 
 #[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
-
-#[tauri::command]
 async fn ask_llm(
     prompt: String,
     context: String,
@@ -203,7 +198,6 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            greet,
             search_messages,
             get_message_details,
             get_config,
