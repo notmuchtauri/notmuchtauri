@@ -276,6 +276,7 @@
   <Teleport to="body">
     <!-- Uniquement visible si isTagModalOpen est true -->
     <div v-if="isTagModalOpen"
+      role="dialog" aria-modal="true"
       class="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-gray-900 bg-opacity-40 backdrop-blur-sm transition-opacity"
       @click="closeTagModal">
       <!-- @click.stop empêche le clic sur la modale de fermer la modale (qui est géré par l'overlay bg-gray-900 au-dessus) -->

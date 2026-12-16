@@ -10,7 +10,7 @@ const props = defineProps<{
 
 }>()
 
-  const read = defineEmits(['mark-as-read']);
+  const read = defineEmits(['mark-as-read', 'loaded']);
 
 const message = ref<ThreadDto[] | null>(null)
 const loading = ref(false)
@@ -24,6 +24,7 @@ async function fetchDetails() {
   try {
     const details = await invoke<ThreadDto[]>('get_message_details', { id: props.messageId, exclude:props.exclude })
     message.value = details
+    read('loaded', details)
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
