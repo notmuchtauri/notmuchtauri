@@ -380,6 +380,66 @@ async fn suggest_thread_actions(
     Ok(llm::parse_thread_suggestions(&llm::extract_json(&answer)?, &known, &current_tags))
 }
 
+/// One-line summaries and priorities for unread threads of the current list
+/// (on demand, 30 threads at most).
+#[tauri::command]
+async fn summarize_threads(thread_ids: Vec<String>, today: String) -> Result<Vec<llm::ThreadSummary>, String> {
+    let (url, key, model) = llm_settings()?;
+    // notmuch thread ids are hexadecimal: anything else would change the query.
+    let ids: Vec<String> = thread_ids
+        .into_iter()
+        .filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()))
+        .take(30)
+        .collect();
+    if ids.is_empty() {
+        return Err("Aucun fil non lu à résumer.".to_string());
+    }
+    let wanted = ids.clone();
+    let digests = tauri::async_runtime::spawn_blocking(move || {
+        wanted.iter().filter_map(|id| thread_digest(id)).collect::<Vec<_>>()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if digests.is_empty() {
+        return Err("Impossible de lire les fils à résumer.".to_string());
+    }
+    let answer = llm::LLMWrapper::chat(
+        llm::INBOX_SUMMARY_SYSTEM,
+        &llm::inbox_summary_prompt(&today, &digests),
+        &url,
+        &key,
+        model,
+        0.2,
+    )
+    .await?;
+    llm::parse_inbox_summary(&llm::extract_json(&answer)?, &ids)
+}
+
+/// Latest unread message of a thread (else its latest message), as a short digest.
+fn thread_digest(thread_id: &str) -> Option<llm::ThreadDigest> {
+    let output = std::process::Command::new("notmuch")
+        .args(["show", "--format=json", "--entire-thread=false", "--include-html"])
+        .arg(format!("thread:{thread_id} and tag:unread"))
+        .output()
+        .ok()?;
+    let mut all = Vec::new();
+    fn walk(m: &notmuch::MessageDto, out: &mut Vec<(u64, String, String, String, String)>) {
+        let text = m
+            .text_body
+            .clone()
+            .filter(|t| !t.trim().is_empty())
+            .or_else(|| m.html_body.as_deref().map(llm::html_to_text))
+            .unwrap_or_default();
+        out.push((m.timestamp, m.subject.clone(), m.from.clone(), m.date.clone(), text));
+        m.replies.iter().for_each(|r| walk(r, out));
+    }
+    for t in notmuch::parse_to_dtos(&String::from_utf8_lossy(&output.stdout)).ok()? {
+        t.roots.iter().for_each(|r| walk(r, &mut all));
+    }
+    let (_, subject, from, date, text) = all.into_iter().max_by_key(|m| m.0)?;
+    Some(llm::ThreadDigest { id: thread_id.to_string(), subject, from, date, excerpt: llm::shorten(&text, 600) })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -414,6 +474,7 @@ pub fn run() {
             reply_to_invitation,
             suggest_quick_replies,
             suggest_thread_actions,
+            summarize_threads,
             modify_message_tag,
             modify_thread_tag,
             send_email,
