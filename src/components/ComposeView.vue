@@ -323,6 +323,8 @@ const props = defineProps<{
   config: AppConfig | undefined
   /** Texte placé en tête de la réponse (réponse rapide IA). */
   initialText?: string
+  /** Nouveau message pré-rempli (ex. lien mailto: de désinscription). */
+  prefill?: { to: string; subject: string; body: string }
 }>()
 
 // const emit = defineEmits(['close','sent']);
@@ -703,7 +705,24 @@ const init = async () => {
 
 onMounted(async () => {
   await init();
+  applyPrefill();
 })
+
+function applyPrefill() {
+  const p = props.prefill
+  if (!p || props.replyMode !== 'new') return
+  const address = parseAddress(p.to)
+  if (address) {
+    recipients.value.to = [address]
+    syncForm('to')
+  }
+  form.subject = p.subject
+  if (p.body.trim()) {
+    const html = p.body.split(/\n{2,}/).map(par => `<p>${escapeHtml(par).replace(/\n/g, '<br>')}</p>`).join('')
+    form.body = html
+    editor.value?.commands.setContent(html)
+  }
+}
 
 // --- GESTION DES PIÈCES JOINTES ---
 

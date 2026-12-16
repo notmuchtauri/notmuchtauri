@@ -11,6 +11,7 @@ mod mbsync_config;
 mod attachments;
 mod address_book;
 mod ics;
+mod mailing_lists;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -440,6 +441,63 @@ fn thread_digest(thread_id: &str) -> Option<llm::ThreadDigest> {
     Some(llm::ThreadDigest { id: thread_id.to_string(), subject, from, date, excerpt: llm::shorten(&text, 400) })
 }
 
+/// Mailing lists (`lists/…` tags) with their unread and total counts.
+#[tauri::command]
+async fn mailing_lists() -> Result<Vec<mailing_lists::MailingList>, String> {
+    tauri::async_runtime::spawn_blocking(mailing_lists::mailing_lists)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Marks every message of a list as read; returns how many were unread.
+#[tauri::command]
+async fn mark_list_read(tag: String) -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(move || mailing_lists::mark_list_read(&tag))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// How the list can be left, from its latest message's `List-Unsubscribe`.
+#[tauri::command]
+async fn list_unsubscribe_info(tag: String) -> Result<mailing_lists::UnsubscribeInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || mailing_lists::unsubscribe_info(&tag))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// RFC 8058 one-click unsubscribe. The URL is read again here, never taken from the frontend.
+#[tauri::command]
+async fn unsubscribe_one_click(tag: String) -> Result<(), String> {
+    let info = tauri::async_runtime::spawn_blocking(move || mailing_lists::unsubscribe_info(&tag))
+        .await
+        .map_err(|e| e.to_string())??;
+    let url = info.one_click.ok_or("Cette liste ne propose pas le désabonnement en un clic.")?;
+    let resp = tauri_plugin_http::reqwest::Client::new()
+        .post(&url)
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .body("List-Unsubscribe=One-Click")
+        .timeout(std::time::Duration::from_secs(30))
+        .send()
+        .await
+        .map_err(|e| format!("Désabonnement impossible : {e}"))?;
+    if resp.status().is_success() {
+        Ok(())
+    } else {
+        Err(format!("Le serveur de la liste a répondu HTTP {}.", resp.status().as_u16()))
+    }
+}
+
+/// Opens the list's unsubscribe page in the browser (URL read here, http or https only).
+#[tauri::command]
+async fn open_unsubscribe_page(app: tauri::AppHandle, tag: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let info = tauri::async_runtime::spawn_blocking(move || mailing_lists::unsubscribe_info(&tag))
+        .await
+        .map_err(|e| e.to_string())??;
+    let url = info.web.or(info.one_click).ok_or("Cette liste n'indique pas de page de désabonnement.")?;
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -475,6 +533,11 @@ pub fn run() {
             suggest_quick_replies,
             suggest_thread_actions,
             summarize_threads,
+            mailing_lists,
+            mark_list_read,
+            list_unsubscribe_info,
+            unsubscribe_one_click,
+            open_unsubscribe_page,
             modify_message_tag,
             modify_thread_tag,
             send_email,
