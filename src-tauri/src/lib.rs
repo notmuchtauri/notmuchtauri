@@ -7,6 +7,7 @@ mod llm;
 mod msmtp;
 mod notmuch;
 mod idle;
+mod mbsync_config;
 use config::{AppConfig, ConfigManager};
 use folder_scan::{FolderNode,FolderScanner};
 use msmtp::{EmailPayload, MSMTPWrapper};
