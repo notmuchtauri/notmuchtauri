@@ -252,3 +252,16 @@ export interface RulePreview {
   matching: number
   toChange: number
 }
+
+export interface OutboxEntry {
+  id: string
+  account: string | null
+  recipients: string[]
+  sentFolder: string
+  subject: string
+  created: number
+  attempts: number
+  lastAttempt: number | null
+  lastError: string | null
+  stopped: boolean
+}

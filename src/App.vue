@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, provide, computed, nextTick } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import type { Message, FolderNode, AppConfig, MessageDto, SearchResult, ThreadDto, Mailto } from "./types";
+import type { Message, FolderNode, AppConfig, MessageDto, SearchResult, ThreadDto, Mailto, OutboxEntry } from "./types";
 import ShortcutsHelp from "./components/ShortcutsHelp.vue";
 import InboxSummary from "./components/InboxSummary.vue";
 import MailingLists from "./components/MailingLists.vue";
 import NaturalSearch from "./components/NaturalSearch.vue";
+import OutboxView from "./components/OutboxView.vue";
 import { useKeyboardShortcuts } from "./composables/useKeyboardShortcuts";
 import MailDetail from "./components/MailDetail.vue";
 import FolderTree from "./components/FolderTree.vue";
@@ -237,12 +238,33 @@ function onFolderSelected(path: string) {
 
 let unlistenMailSync: UnlistenFn | null = null;
 let unlistenOpenThread: UnlistenFn | null = null;
+let unlistenOutbox: UnlistenFn | null = null;
+
+// --- Boîte d'envoi ---
+const outboxCount = ref(0);
+const outboxStopped = ref(0);
+async function refreshOutboxCount() {
+  try {
+    const entries = await invoke<OutboxEntry[]>('outbox_list');
+    outboxCount.value = entries.length;
+    outboxStopped.value = entries.filter(e => e.stopped).length;
+  } catch { /* indicateur seulement */ }
+}
+function openOutboxTab() {
+  const existing = openTabs.value.find(t => t.type === 'OUTBOX');
+  if (existing) { activeTabId.value = existing.id; return; }
+  const id = crypto.randomUUID();
+  openTabs.value.push({ id, type: 'OUTBOX', replyMode: 'none', title: "📤 Envoi en attente", isHtml: true, message: null });
+  activeTabId.value = id;
+}
 
 onMounted(async () => {
   await initApp();
   document.addEventListener('click', closeContextMenu);
 
    // 2. Écoute l'événement émis par Rust
+  refreshOutboxCount();
+  unlistenOutbox = await listen("outbox-changed", refreshOutboxCount);
   // Clic sur une notification de nouveau message : ouvrir le fil.
   unlistenOpenThread = await listen<string>("open-thread", (event) => {
     if (typeof event.payload === 'string' && event.payload) selectMessage(event.payload);
@@ -265,7 +287,7 @@ onMounted(async () => {
 
 interface Tab {
   id: string;
-  type: 'VIEW' | 'COMPOSE' | 'SUMMARY';
+  type: 'VIEW' | 'COMPOSE' | 'SUMMARY' | 'OUTBOX';
   replyMode: 'reply' | 'reply-all' | 'forward' | 'new' | 'editasnew' |'none';
   title: string;
   threadId?: string; // For VIEW
@@ -431,6 +453,7 @@ const closeContextMenu = () => {
 onUnmounted(() => {
   document.removeEventListener('click', closeContextMenu);
   unlistenOpenThread?.();
+  unlistenOutbox?.();
   if (unlistenMailSync) {
     unlistenMailSync();
   }  
@@ -722,6 +745,12 @@ async function scrollToSelectedMessage() {
 
         <div class="flex-1 overflow-y-auto">
           <FolderTree :nodes="folderTree" :selected-path="currentPath" @folder-selected="onFolderSelected" />
+          <button v-if="outboxCount" type="button" data-outbox-indicator
+            class="mx-3 mt-2 w-[calc(100%-1.5rem)] flex items-center gap-2 px-2 py-1.5 text-xs rounded-md border"
+            :class="outboxStopped ? 'border-red-200 bg-red-50 text-red-700' : 'border-amber-200 bg-amber-50 text-amber-800'"
+            title="Messages non envoyés : réseau ou serveur indisponible" @click="openOutboxTab">
+            📤 Envoi en attente ({{ outboxCount }})<span v-if="outboxStopped" class="ml-auto">{{ outboxStopped }} en échec</span>
+          </button>
           <MailingLists :selected-tag="selectedListTag" :refresh-key="listsRefreshKey"
             @select="onListSelected" @changed="onListChanged" @compose="openComposePrefilled" />
           <div v-if="isScanning" class="p-4 text-center text-xs text-gray-500">Scanning folders...</div>
@@ -930,6 +959,7 @@ async function scrollToSelectedMessage() {
               @mark-as-read="markAsRead"
               @loaded="(details: ThreadDto[]) => threadsByTab.set(tab.id, details)"
             />
+            <OutboxView v-else-if="tab.type === 'OUTBOX'" />
             <InboxSummary
               v-else-if="tab.type === 'SUMMARY'"
               :messages="tab.summaryThreads ?? []"

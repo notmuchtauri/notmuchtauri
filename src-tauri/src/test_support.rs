@@ -5,7 +5,7 @@ use std::sync::{Mutex, MutexGuard};
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
-/// Points `HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and the working directory at a fresh temporary
+/// Points `HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME` and the working directory at a fresh temporary
 /// directory for the lifetime of the guard, so tests never read or write the user's
 /// real files (including a legacy `./config.json` that `ConfigManager` would migrate).
 /// Tests run in parallel threads: every test that changes the environment must hold it.
@@ -26,6 +26,7 @@ pub fn isolated_home(name: &str) -> IsolatedHome {
         ("HOME", dir.clone()),
         ("XDG_CONFIG_HOME", dir.join(".config")),
         ("XDG_CACHE_HOME", dir.join(".cache")),
+        ("XDG_DATA_HOME", dir.join(".local/share")),
     ] {
         saved.push((key, std::env::var_os(key)));
         std::env::set_var(key, val);
