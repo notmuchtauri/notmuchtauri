@@ -74,6 +74,13 @@ pub fn materialize_part(message_id: &str, part_id: u32, filename: &str) -> Resul
     Ok(path)
 }
 
+/// Starting folder for the file dialogs: the user's download folder as the
+/// system declares it (XDG_DOWNLOAD_DIR on Linux, e.g. ~/Téléchargements),
+/// falling back to the home folder when it does not exist.
+pub fn pick_dialog_dir(download: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+    download.filter(|d| d.is_dir()).or_else(|| home.filter(|h| h.is_dir()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,5 +132,20 @@ mod tests {
 
         let err = materialize_part("m1@x", 8, "facture.pdf.exe").unwrap_err();
         assert!(err.contains("bloquée"), "{err}");
+    }
+
+    #[test]
+    fn dialog_dir_prefers_existing_download_dir() {
+        let tmp = std::env::temp_dir().join(format!("nmt-dialog-{}", std::process::id()));
+        let home = tmp.join("home");
+        let dl = home.join("Téléchargements");
+        fs::create_dir_all(&dl).unwrap();
+        assert_eq!(pick_dialog_dir(Some(dl.clone()), Some(home.clone())), Some(dl));
+        // Missing download folder: fall back to home.
+        let missing = home.join("Downloads");
+        assert_eq!(pick_dialog_dir(Some(missing.clone()), Some(home.clone())), Some(home.clone()));
+        assert_eq!(pick_dialog_dir(None, Some(home.clone())), Some(home));
+        assert_eq!(pick_dialog_dir(Some(missing), None), None);
+        fs::remove_dir_all(&tmp).unwrap();
     }
 }

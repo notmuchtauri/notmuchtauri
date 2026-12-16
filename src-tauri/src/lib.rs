@@ -133,6 +133,15 @@ fn open_message_part(app: tauri::AppHandle, message_id: &str, part_id: u32, file
         .map_err(|e| format!("Impossible d'ouvrir {}: {}", path.display(), e))
 }
 
+/// Starting folder for the save / attach dialogs (download folder, else home).
+#[tauri::command]
+fn default_dialog_dir(app: tauri::AppHandle) -> Option<String> {
+    use tauri::Manager;
+    let paths = app.path();
+    attachments::pick_dialog_dir(paths.download_dir().ok(), paths.home_dir().ok())
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
 /// Raw bytes of a MIME part, sent without base64 (the frontend gets an ArrayBuffer).
 #[tauri::command]
 fn get_message_part_bytes(message_id: &str, part_id: u32) -> Result<tauri::ipc::Response, String> {
@@ -234,6 +243,7 @@ pub fn run() {
             save_message_part,
             open_message_part,
             get_message_part_bytes,
+            default_dialog_dir,
             modify_message_tag,
             modify_thread_tag,
             send_email,
