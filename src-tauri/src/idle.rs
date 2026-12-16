@@ -43,6 +43,11 @@ async fn trigger_sync(account_name: &str, app_handle: &AppHandle) {
     
     let sync_cmd = "sem --fg -j 1 --id mbsync '/usr/bin/mbsync -L' ".to_string() + account_name + " ; sem -j 1 --fg --id notmuch '/usr/bin/notmuch new --quiet'";
     println!("[IDLE: {}] 🔄 Commande de synchronisation: {}", account_name, sync_cmd);
+    // Revision before indexing: the rules then only see what this sync adds.
+    let revision = tauri::async_runtime::spawn_blocking(crate::rules::current_revision)
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
     let status = Command::new("sh")
         .arg("-c")
         .arg(sync_cmd)
@@ -51,10 +56,36 @@ async fn trigger_sync(account_name: &str, app_handle: &AppHandle) {
 
     if let Ok(s) = status {
         if s.success() {
+            match revision {
+                Ok(rev) => apply_rules(account_name, rev).await,
+                Err(e) => eprintln!("[IDLE: {}] ⚠️ Règles non appliquées : {}", account_name, e),
+            }
             println!("[IDLE: {}] ✅ Synchro terminée. Émission de l'événement Vue.js.", account_name);
             let _ = app_handle.emit("mail-synced", account_name);
         } else {
             eprintln!("[IDLE: {}] ❌ Échec de la commande de synchronisation.", account_name);
+        }
+    }
+}
+
+/// Enabled tagging rules on the messages indexed since `revision`.
+async fn apply_rules(account_name: &str, revision: u64) {
+    let rules = match ConfigManager::load() {
+        Ok(config) => config.rules.unwrap_or_default(),
+        Err(e) => {
+            eprintln!("[IDLE: {}] ⚠️ Configuration illisible, règles non appliquées : {}", account_name, e);
+            return;
+        }
+    };
+    if !rules.iter().any(|r| r.enabled) {
+        return;
+    }
+    let outcomes = tauri::async_runtime::spawn_blocking(move || crate::rules::apply_all(&rules, Some(revision))).await;
+    for outcome in outcomes.unwrap_or_default() {
+        match outcome.result {
+            Ok(0) => {}
+            Ok(n) => println!("[IDLE: {}] 🏷️ Règle « {} » : {} message(s)", account_name, outcome.name, n),
+            Err(e) => eprintln!("[IDLE: {}] ❌ Règle « {} » : {}", account_name, outcome.name, e),
         }
     }
 }

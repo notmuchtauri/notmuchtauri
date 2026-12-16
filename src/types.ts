@@ -59,6 +59,7 @@ export interface AppConfig {
   calendaremail?: string | null
   llm: LlmConfig | null;  
   shortcuts: ShortcutConfig[];
+  rules?: TagRule[];
 }
 
   export interface SearchResult {
@@ -236,4 +237,17 @@ export interface UnsubscribeInfo {
   oneClick: string | null
   mailto: Mailto | null
   web: string | null
+}
+
+export interface TagRule {
+  name: string
+  query: string
+  add: string[]
+  remove: string[]
+  enabled: boolean
+}
+
+export interface RulePreview {
+  matching: number
+  toChange: number
 }

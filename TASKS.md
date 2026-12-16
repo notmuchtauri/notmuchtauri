@@ -162,7 +162,7 @@ Ce fichier suit l'avancement du développement. Chaque tâche doit être validé
   - Section « Listes » dans la barre latérale : une entrée par tag `lists/…` avec son nombre de non-lus (un seul appel `notmuch count --batch`), rafraîchie après chaque synchronisation.
   - Un clic affiche la liste ; « Tout marquer lu » par liste, après confirmation.
   - Désabonnement via l'en-tête `List-Unsubscribe` : en un clic si la liste le permet (RFC 8058, `List-Unsubscribe-Post`), sinon message de désinscription pré-rempli à vérifier et envoyer soi-même ; toujours après confirmation.
-- [ ] **Tâche 23 : Règles de tri** — `feat/tagging-rules`
+- [x] **Tâche 23 : Règles de tri** — `feat/tagging-rules`
   - Règles « requête notmuch → tags à ajouter / retirer » (ex. `from:x@y` → `+projet -inbox`), éditées dans les paramètres et stockées dans la configuration.
   - Appliquées automatiquement après chaque synchronisation (après `notmuch new`) aux nouveaux messages ; bouton pour les appliquer à l'existant, avec le nombre de messages concernés avant confirmation.
 - [ ] **Tâche 24 : Mettre un fil en sourdine** — `feat/mute-thread`

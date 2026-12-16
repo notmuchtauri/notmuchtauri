@@ -40,7 +40,10 @@ pub struct AppConfig {
     pub lthostport: Option<String>,
     pub calendaremail: Option<String>,
     pub llm: Option<LlmConfig>,
-    pub shortcuts: Option<Vec<ShortcutConfig>>
+    pub shortcuts: Option<Vec<ShortcutConfig>>,
+    /// Tagging rules applied after each sync.
+    #[serde(default)]
+    pub rules: Option<Vec<crate::rules::TagRule>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -76,7 +79,8 @@ impl Default for AppConfig {
             lthostport: None,
             calendaremail: None,
             llm: None,
-            shortcuts:None
+            shortcuts:None,
+            rules: None,
         }
     }
 }

@@ -11,6 +11,7 @@ mod mbsync_config;
 mod attachments;
 mod address_book;
 mod ics;
+mod rules;
 mod mailing_lists;
 #[cfg(test)]
 mod test_support;
@@ -30,6 +31,9 @@ fn get_config() -> Result<AppConfig, String> {
 
 #[tauri::command]
 fn save_config(config: AppConfig) -> Result<(), String> {
+    for rule in config.rules.iter().flatten() {
+        rules::validate(rule)?;
+    }
     ConfigManager::save(&config).map_err(|e| e.to_string())
 }
 
@@ -498,6 +502,22 @@ async fn open_unsubscribe_page(app: tauri::AppHandle, tag: String) -> Result<(),
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
+/// How many messages a rule matches, and how many it would change.
+#[tauri::command]
+async fn preview_tag_rule(rule: rules::TagRule) -> Result<rules::RulePreview, String> {
+    tauri::async_runtime::spawn_blocking(move || rules::preview(&rule))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Applies a rule to every message of the database (after the user saw the preview).
+#[tauri::command]
+async fn apply_tag_rule(rule: rules::TagRule) -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(move || rules::apply(&rule, None))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -534,6 +554,8 @@ pub fn run() {
             suggest_thread_actions,
             summarize_threads,
             mailing_lists,
+            preview_tag_rule,
+            apply_tag_rule,
             mark_list_read,
             list_unsubscribe_info,
             unsubscribe_one_click,
