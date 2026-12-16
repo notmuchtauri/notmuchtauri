@@ -70,6 +70,11 @@
                   <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1">Hôte LanguageTool</label>
                   <input v-model="localConfig.lthostport" type="text" placeholder="http://localhost:8081" class="form-input" />
                 </div>
+                <label class="md:col-span-2 flex items-center gap-2 text-sm text-gray-700 dark:text-zinc-300" data-setting-notifications>
+                  <input v-model="notificationsEnabled" type="checkbox" />
+                  Notifications de bureau pour les nouveaux messages
+                  <span class="text-xs text-gray-500">(boîte de réception, hors listes de diffusion et fils en sourdine)</span>
+                </label>
               </div>
             </section>
 
@@ -239,6 +244,7 @@ const emit = defineEmits<{
 const isOpen = ref(false);
 const isSaving = ref(false);
 const ruleDrafts = ref<RuleDraft[]>([]);
+const notificationsEnabled = ref(true);
 
 const localConfig = ref<AppConfig>({
   root_mail_dir:'',
@@ -269,6 +275,7 @@ const openModal = () => {
   if (!localConfig.value.accounts) localConfig.value.accounts = [];
   if (!localConfig.value.shortcuts) localConfig.value.shortcuts = [];
   ruleDrafts.value = (localConfig.value.rules ?? []).map(toDraft);
+  notificationsEnabled.value = localConfig.value.notifications !== false;
   if (!localConfig.value.llm) {
     localConfig.value.llm = { api_url: "", api_key: "", model: "" };
   }
@@ -347,6 +354,7 @@ const saveConfig = async () => {
       })) || [],
 
       rules: ruleDrafts.value.filter(d => !isBlank(d)).map(toRule),
+      notifications: notificationsEnabled.value,
     };
 
     // Appel à la commande backend Rust

@@ -228,12 +228,17 @@ function onFolderSelected(path: string) {
 }
 
 let unlistenMailSync: UnlistenFn | null = null;
+let unlistenOpenThread: UnlistenFn | null = null;
 
 onMounted(async () => {
   await initApp();
   document.addEventListener('click', closeContextMenu);
 
    // 2. Écoute l'événement émis par Rust
+  // Clic sur une notification de nouveau message : ouvrir le fil.
+  unlistenOpenThread = await listen<string>("open-thread", (event) => {
+    if (typeof event.payload === 'string' && event.payload) selectMessage(event.payload);
+  });
   unlistenMailSync = await listen("mail-synced", (accountName) => {
     listsRefreshKey.value++;
     console.error("📨 Événement mail-synced reçu depuis Rust ! Lancement de la recherche...", accountName.payload,config.value?.maildir_stores);    
@@ -417,6 +422,7 @@ const closeContextMenu = () => {
 // Écouteur global pour fermer le menu quand on clique ailleurs
 onUnmounted(() => {
   document.removeEventListener('click', closeContextMenu);
+  unlistenOpenThread?.();
   if (unlistenMailSync) {
     unlistenMailSync();
   }  

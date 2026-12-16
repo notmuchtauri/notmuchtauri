@@ -57,8 +57,11 @@ async fn trigger_sync(account_name: &str, app_handle: &AppHandle) {
     if let Ok(s) = status {
         if s.success() {
             match revision {
-                Ok(rev) => apply_rules(account_name, rev).await,
-                Err(e) => eprintln!("[IDLE: {}] ⚠️ Règles non appliquées : {}", account_name, e),
+                Ok(rev) => {
+                    apply_rules(account_name, rev).await;
+                    notify_new_mail(app_handle, rev).await;
+                }
+                Err(e) => eprintln!("[IDLE: {}] ⚠️ Règles et notifications ignorées : {}", account_name, e),
             }
             println!("[IDLE: {}] ✅ Synchro terminée. Émission de l'événement Vue.js.", account_name);
             let _ = app_handle.emit("mail-synced", account_name);
@@ -66,6 +69,17 @@ async fn trigger_sync(account_name: &str, app_handle: &AppHandle) {
             eprintln!("[IDLE: {}] ❌ Échec de la commande de synchronisation.", account_name);
         }
     }
+}
+
+/// Desktop notifications for what this sync brought (after the rules, so that
+/// muted threads and mail sorted out of the inbox are skipped).
+async fn notify_new_mail(app_handle: &AppHandle, revision: u64) {
+    let enabled = ConfigManager::load().map(|c| c.notifications.unwrap_or(true)).unwrap_or(true);
+    if !enabled {
+        return;
+    }
+    let app = app_handle.clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || crate::notifications::notify_new_mail(&app, revision)).await;
 }
 
 /// Enabled tagging rules on the messages indexed since `revision`.
