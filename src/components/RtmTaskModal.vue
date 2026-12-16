@@ -2,6 +2,7 @@
   <Teleport to="body">
     <div 
       v-if="isOpen" 
+      role="dialog" aria-modal="true"
       class="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-gray-900 bg-opacity-50 backdrop-blur-sm"
       @click="close"
     >

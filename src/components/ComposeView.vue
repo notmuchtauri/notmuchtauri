@@ -1,5 +1,5 @@
 <template>
-  <div class="flex flex-col h-full bg-white shadow-lg rounded-lg overflow-hidden border border-gray-200">
+  <div @keydown.ctrl.enter.prevent="sendFromKeyboard" @keydown.meta.enter.prevent="sendFromKeyboard" class="flex flex-col h-full bg-white shadow-lg rounded-lg overflow-hidden border border-gray-200">
     <!-- Header/Topbar -->
     <div class="flex items-center justify-between px-4 py-3 bg-gray-50 border-b border-gray-200">
       <h2 class="text-lg font-semibold text-gray-700">
@@ -724,6 +724,11 @@ const prepareHtmlForSending = (rawHtml: string): string => {
 
   // 4. On retourne le HTML propre et modifié
   return doc.body.innerHTML;
+}
+
+// Ctrl/Cmd+Entrée : envoyer, avec les mêmes conditions que le bouton Envoyer.
+const sendFromKeyboard = () => {
+  if (!isSending.value && form.to) sendEmail()
 }
 
 const sendEmail = async () => {

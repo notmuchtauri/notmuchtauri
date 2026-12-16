@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, provide, computed, nextTick } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import type { Message, FolderNode, AppConfig, MessageDto, SearchResult } from "./types";
+import type { Message, FolderNode, AppConfig, MessageDto, SearchResult, ThreadDto } from "./types";
+import ShortcutsHelp from "./components/ShortcutsHelp.vue";
+import { useKeyboardShortcuts } from "./composables/useKeyboardShortcuts";
 import MailDetail from "./components/MailDetail.vue";
 import FolderTree from "./components/FolderTree.vue";
 import ComposeView from './components/ComposeView.vue';
@@ -464,6 +466,98 @@ const markAsRead = (messageId:string)=>{
   });
 }
 
+// --- Raccourcis clavier (table : composables/useKeyboardShortcuts.ts) ---
+const searchInputRef = ref<HTMLInputElement | null>(null);
+const showShortcutsHelp = ref(false);
+// Fil chargé par chaque onglet de lecture, pour répondre au clavier (r / a / f).
+const threadsByTab = new Map<string, ThreadDto[]>();
+
+function moveCursor(delta: number) {
+  if (messages.value.length === 0) return;
+  const current = lastSelectedIndex.value ?? (delta > 0 ? -1 : messages.value.length);
+  const index = Math.min(messages.value.length - 1, Math.max(0, current + delta));
+  const msg = messages.value[index];
+  selectedIds.value = new Set([msg.id]);
+  lastSelectedIndex.value = index;
+  selectedMessageId.value = msg.id;
+  nextTick(() => messageListRef.value
+    ?.querySelector(`[data-id="${CSS.escape(msg.id)}"]`)
+    ?.scrollIntoView({ block: 'nearest' }));
+}
+
+const cursorMessage = () =>
+  lastSelectedIndex.value !== null ? messages.value[lastSelectedIndex.value] : undefined;
+
+function toggleCursorSelection() {
+  const msg = cursorMessage();
+  if (!msg) return;
+  const next = new Set(selectedIds.value);
+  if (next.has(msg.id)) next.delete(msg.id); else next.add(msg.id);
+  selectedIds.value = next;
+}
+
+async function toggleReadSelection() {
+  const ids = [...selectedIds.value];
+  if (ids.length === 0) return;
+  const selected = messages.value.filter(m => selectedIds.value.has(m.id));
+  const markRead = selected.some(m => m.tags.includes('unread'));
+  try {
+    await invoke('modify_thread_tag', { threadIds: ids, tag: 'unread', action: markRead ? 'remove' : 'add' });
+    selected.forEach(m => {
+      m.tags = markRead ? m.tags.filter(t => t !== 'unread') : [...new Set([...m.tags, 'unread'])];
+    });
+  } catch (e) {
+    error.value = String(e);
+  }
+}
+
+// Dernier message (le plus récent) du fil ouvert dans l'onglet actif.
+function latestMessageOfActiveThread(): MessageDto | undefined {
+  const tab = openTabs.value.find(t => t.id === activeTabId.value);
+  if (!tab || tab.type !== 'VIEW') return undefined;
+  const all: MessageDto[] = [];
+  const walk = (m: MessageDto) => { all.push(m); m.replies.forEach(walk); };
+  threadsByTab.get(tab.id)?.forEach(t => t.roots.forEach(walk));
+  return all.reduce<MessageDto | undefined>((a, m) => (!a || m.timestamp > a.timestamp ? m : a), undefined);
+}
+
+function replyFromKeyboard(mode: 'reply' | 'reply-all' | 'forward') {
+  const msg = latestMessageOfActiveThread();
+  if (msg) openReply(msg, msg.subject, mode);
+}
+
+function cycleTab(delta: number) {
+  const tabs = openTabs.value;
+  if (tabs.length === 0) return;
+  const i = tabs.findIndex(t => t.id === activeTabId.value);
+  activeTabId.value = tabs[(i + delta + tabs.length) % tabs.length].id;
+}
+
+useKeyboardShortcuts({
+  next: () => moveCursor(1),
+  previous: () => moveCursor(-1),
+  open: () => { const msg = cursorMessage(); if (msg) selectMessage(msg.id); },
+  toggleSelection: toggleCursorSelection,
+  selectAll,
+  delete: () => { if (selectedIds.value.size) deleteThread(); },
+  spam: () => { if (selectedIds.value.size) spamThread(); },
+  toggleRead: toggleReadSelection,
+  compose: openTabsNew,
+  reply: () => replyFromKeyboard('reply'),
+  replyAll: () => replyFromKeyboard('reply-all'),
+  forward: () => replyFromKeyboard('forward'),
+  focusSearch: () => { searchInputRef.value?.focus(); searchInputRef.value?.select(); },
+  closeTab: () => { if (activeTabId.value) { threadsByTab.delete(activeTabId.value); closeTab(activeTabId.value); } },
+  nextTab: () => cycleTab(1),
+  previousTab: () => cycleTab(-1),
+  escape: () => {
+    closeContextMenu();
+    showShortcutsHelp.value = false;
+    if (document.activeElement === searchInputRef.value) searchInputRef.value?.blur();
+  },
+  help: () => { showShortcutsHelp.value = !showShortcutsHelp.value; },
+}, { isHelpOpen: () => showShortcutsHelp.value });
+
 // Référence vers le conteneur scrollable
 const messageListRef = ref<HTMLElement | null>(null);
 
@@ -502,7 +596,7 @@ async function scrollToSelectedMessage() {
       <div class="p-4 border-b border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
         <div class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Search</div>
         <div class="flex gap-2">
-          <input v-model="searchQuery" @keyup.enter="searchResetPage()" placeholder="Search messages..."
+          <input ref="searchInputRef" v-model="searchQuery" @keyup.enter="searchResetPage()" placeholder="Search messages..."
             class="w-full px-3 py-2 text-sm border rounded-md bg-gray-50 dark:bg-zinc-900 border-gray-300 dark:border-zinc-700 focus:ring-2 focus:ring-blue-500 outline-none" />
           <button @click="searchResetPage()"
             class="px-3 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 text-sm transition-colors">
@@ -728,6 +822,7 @@ async function scrollToSelectedMessage() {
               :message-id="tab.threadId!" 
               :exclude="searchQuery.includes('tag:deleted') || searchQuery.includes('tag:spam')"
               @mark-as-read="markAsRead"
+              @loaded="(details: ThreadDto[]) => threadsByTab.set(tab.id, details)"
             />
             <ComposeView 
               v-else 
@@ -780,5 +875,6 @@ async function scrollToSelectedMessage() {
       </Teleport>
 
     </main>
+    <ShortcutsHelp v-if="showShortcutsHelp" @close="showShortcutsHelp = false" />
   </div>
 </template>

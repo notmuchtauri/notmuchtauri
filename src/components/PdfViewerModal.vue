@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <div class="fixed inset-0 z-[90] flex items-center justify-center bg-black/60" @click.self="close">
+    <div role="dialog" aria-modal="true" class="fixed inset-0 z-[90] flex items-center justify-center bg-black/60" @click.self="close">
       <div class="flex flex-col w-[90vw] h-[90vh] bg-gray-100 dark:bg-zinc-900 rounded-lg shadow-2xl overflow-hidden">
         <!-- Barre d'outils -->
         <div class="flex items-center gap-2 px-3 py-2 bg-white dark:bg-zinc-800 border-b border-gray-200 dark:border-zinc-700 text-sm">
