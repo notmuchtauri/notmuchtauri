@@ -585,23 +585,16 @@ fn convert_node_to_dto(node: &ThreadNode) -> MessageDto {
     let msg = &node.0;
     let replies = &node.1;
 
-    let mut html_bodies = Vec::new();
-    let mut text_bodies = Vec::new();
     let mut inline_images = Vec::new();
     let mut attachments = Vec::new();
+    let body_parts: &[Value] = msg.body.as_deref().unwrap_or(&[]);
 
-    // S'il y a un corps de message, on l'analyse
-    if let Some(body_parts) = &msg.body {
-        for part in body_parts {
-            extract_parts(
-                part,
-                &mut html_bodies,
-                &mut text_bodies,
-                &mut inline_images,
-                &mut attachments,
-            );
-        }
-    }
+    // Deux lectures du même arbre MIME : vue HTML (préfère text/html dans les
+    // multipart/alternative) et vue texte (préfère text/plain). La première
+    // collecte aussi images inline et pièces jointes.
+    let mut collect = Collect { inline_images: &mut inline_images, attachments: &mut attachments };
+    let html_view = extract_body(body_parts, BodyView::Html, Some(&mut collect));
+    let text_view = extract_body(body_parts, BodyView::Text, None);
 
     // Appel récursif pour les réponses
     let replies_dto = replies.iter().map(convert_node_to_dto).collect();
@@ -616,17 +609,8 @@ fn convert_node_to_dto(node: &ThreadNode) -> MessageDto {
         timestamp: msg.timestamp,
         tags: msg.tags.clone(), // msg est le ThreadNode.0 (MessageInternal)
 
-        // Si plusieurs parts HTML (ex: mails transférés), on les fusionne. Sinon Some/None
-        html_body: if html_bodies.is_empty() {
-            None
-        } else {
-            Some(html_bodies.join("<hr>"))
-        },
-        text_body: if text_bodies.is_empty() {
-            None
-        } else {
-            Some(text_bodies.join("\n\n---\n\n"))
-        },
+        html_body: render_html(&html_view),
+        text_body: render_text(&text_view),
 
         inline_images,
         attachments,
@@ -634,71 +618,192 @@ fn convert_node_to_dto(node: &ThreadNode) -> MessageDto {
     }
 }
 
-/// Extrait de façon récursive les parts et les dispatche dans les bons vecteurs
-fn extract_parts(
-    part: &Value,
-    html_bodies: &mut Vec<String>,
-    text_bodies: &mut Vec<String>,
-    inline_images: &mut Vec<AttachmentDto>,
-    attachments: &mut Vec<AttachmentDto>,
-) {
-    let content_type = part
-        .get("content-type")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let part_id = part.get("id").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-    let filename = part.get("filename").and_then(|v| v.as_str());
-    let content_id = part.get("content-id").and_then(|v| v.as_str());
-    let disposition = part
-        .get("content-disposition")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
+/// Morceau du corps d'un message, dans l'ordre du MIME.
+#[derive(Debug, Clone, PartialEq)]
+enum Piece {
+    Html(String),
+    Text(String),
+    /// En-têtes d'un message joint en ligne (message/rfc822), ex. message à modérer.
+    Headers(Vec<(&'static str, String)>),
+}
 
-    // 1. Est-ce un texte ?
-    if content_type == "text/html" {
-        if let Some(content) = part.get("content").and_then(|v| v.as_str()) {
-            html_bodies.push(content.to_string());
+#[derive(Clone, Copy, PartialEq)]
+enum BodyView {
+    Html,
+    Text,
+}
+
+struct Collect<'a> {
+    inline_images: &'a mut Vec<AttachmentDto>,
+    attachments: &'a mut Vec<AttachmentDto>,
+}
+
+fn extract_body(parts: &[Value], view: BodyView, mut collect: Option<&mut Collect>) -> Vec<Piece> {
+    let mut pieces = Vec::new();
+    for part in parts {
+        extract_parts(part, view, &mut pieces, collect.as_deref_mut());
+    }
+    pieces
+}
+
+fn str_field(part: &Value, key: &str) -> Option<String> {
+    part.get(key).and_then(|v| v.as_str()).map(str::to_string)
+}
+
+/// Parcourt récursivement une part MIME. Types et dispositions sont comparés
+/// sans tenir compte de la casse (Sympa envoie `TEXT/PLAIN`).
+fn extract_parts(part: &Value, view: BodyView, pieces: &mut Vec<Piece>, mut collect: Option<&mut Collect>) {
+    let content_type = str_field(part, "content-type").unwrap_or_default().to_ascii_lowercase();
+    let disposition = str_field(part, "content-disposition").unwrap_or_default().to_ascii_lowercase();
+    let part_id = part.get("id").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+    let filename = str_field(part, "filename");
+    let content_id = str_field(part, "content-id");
+    let is_attachment = filename.is_some() || disposition == "attachment";
+
+    // 1. Texte du corps
+    let text = part.get("content").and_then(|v| v.as_str());
+    if content_type == "text/html" && !is_attachment {
+        if let Some(content) = text {
+            pieces.push(Piece::Html(content.to_string()));
         }
-    } else if content_type == "text/plain" {
-        // On ignore les text/plain qui sont des pièces jointes explicites
-        if filename.is_none() && disposition != "attachment" {
-            if let Some(content) = part.get("content").and_then(|v| v.as_str()) {
-                text_bodies.push(content.to_string());
+    } else if content_type == "text/plain" && !is_attachment {
+        if let Some(content) = text {
+            pieces.push(Piece::Text(content.to_string()));
+        }
+    }
+
+    // 2. Image inline / 3. pièce jointe
+    if let Some(c) = collect.as_deref_mut() {
+        if content_id.is_some() && content_type.starts_with("image/") {
+            c.inline_images.push(AttachmentDto {
+                part_id,
+                filename: filename.clone().unwrap_or_else(|| "image".to_string()),
+                content_type: content_type.clone(),
+                content_id: content_id.clone(),
+            });
+        } else if is_attachment {
+            c.attachments.push(AttachmentDto {
+                part_id,
+                filename: filename.clone().unwrap_or_else(|| "fichier_sans_nom".to_string()),
+                content_type: content_type.clone(),
+                content_id: content_id.clone(),
+            });
+        }
+    }
+
+    let Some(sub_parts) = part.get("content").and_then(|v| v.as_array()) else {
+        return;
+    };
+
+    // 4. Message joint (message/rfc822) : notmuch donne [{headers, body}].
+    //    Affiché dans le corps sauf s'il est une vraie pièce jointe.
+    if content_type == "message/rfc822" {
+        if is_attachment {
+            return;
+        }
+        for embedded in sub_parts {
+            let headers = embedded.get("headers");
+            let header = |k: &str| headers.and_then(|h| str_field(h, k)).filter(|v| !v.is_empty());
+            let fields: Vec<(&'static str, String)> = [("De", "From"), ("À", "To"), ("Cc", "Cc"), ("Date", "Date"), ("Objet", "Subject")]
+                .into_iter()
+                .filter_map(|(label, key)| header(key).map(|v| (label, v)))
+                .collect();
+            if !fields.is_empty() {
+                pieces.push(Piece::Headers(fields));
+            }
+            if let Some(body) = embedded.get("body").and_then(|v| v.as_array()) {
+                for p in body {
+                    extract_parts(p, view, pieces, collect.as_deref_mut());
+                }
+            }
+        }
+        return;
+    }
+
+    // 5. multipart/alternative : une seule version, celle de la vue demandée
+    //    (la dernière qui en contient, selon la RFC 2046), sinon la dernière non vide.
+    if content_type == "multipart/alternative" {
+        let mut best: Option<Vec<Piece>> = None;
+        let mut best_matches = false;
+        for sub in sub_parts {
+            let mut sub_pieces = Vec::new();
+            extract_parts(sub, view, &mut sub_pieces, collect.as_deref_mut());
+            let matches = sub_pieces.iter().any(|p| match view {
+                BodyView::Html => matches!(p, Piece::Html(_)),
+                BodyView::Text => matches!(p, Piece::Text(_)),
+            });
+            if !sub_pieces.is_empty() && (matches || !best_matches) {
+                best_matches = matches;
+                best = Some(sub_pieces);
+            }
+        }
+        pieces.extend(best.unwrap_or_default());
+        return;
+    }
+
+    // 6. Autres multipart (mixed, related...) : tout, dans l'ordre
+    for sub in sub_parts {
+        extract_parts(sub, view, pieces, collect.as_deref_mut());
+    }
+}
+
+fn escape_html(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// Corps HTML s'il existe au moins une part HTML ; les parts texte voisines
+/// (ex. l'avis de modération Sympa) sont converties pour ne pas disparaître.
+fn render_html(pieces: &[Piece]) -> Option<String> {
+    if !pieces.iter().any(|p| matches!(p, Piece::Html(_))) {
+        return None;
+    }
+    let mut out = String::new();
+    let mut after_headers = false;
+    for (i, piece) in pieces.iter().enumerate() {
+        if i > 0 && !after_headers {
+            out.push_str("<hr>");
+        }
+        after_headers = false;
+        match piece {
+            Piece::Html(h) => out.push_str(h),
+            Piece::Text(t) => {
+                out.push_str("<div style=\"white-space: pre-wrap\">");
+                out.push_str(&escape_html(t));
+                out.push_str("</div>");
+            }
+            Piece::Headers(fields) => {
+                out.push_str("<div class=\"embedded-message-headers\">");
+                for (label, value) in fields {
+                    out.push_str(&format!("<div><strong>{} :</strong> {}</div>", label, escape_html(value)));
+                }
+                out.push_str("</div>");
+                after_headers = true;
             }
         }
     }
+    Some(out)
+}
 
-    // 2. Est-ce une image "inline" ? (Possède un content-id et est une image)
-    if content_id.is_some() && content_type.starts_with("image/") {
-        inline_images.push(AttachmentDto {
-            part_id,
-            filename: filename.unwrap_or("image").to_string(),
-            content_type: content_type.to_string(),
-            content_id: content_id.map(|s| s.to_string()),
-        });
+/// Corps texte (repli quand il n'y a pas de HTML).
+fn render_text(pieces: &[Piece]) -> Option<String> {
+    if !pieces.iter().any(|p| matches!(p, Piece::Text(_))) {
+        return None;
     }
-    // 3. Est-ce une vraie pièce jointe ? (Possède un nom de fichier ou une disposition attachment)
-    else if filename.is_some() || disposition == "attachment" {
-        attachments.push(AttachmentDto {
-            part_id,
-            filename: filename.unwrap_or("fichier_sans_nom").to_string(),
-            content_type: content_type.to_string(),
-            content_id: content_id.map(|s| s.to_string()),
-        });
-    }
-
-    // 4. Récursion pour plonger dans les multipart (alternative, mixed, related...)
-    if let Some(sub_parts) = part.get("content").and_then(|v| v.as_array()) {
-        for sub_part in sub_parts {
-            extract_parts(
-                sub_part,
-                html_bodies,
-                text_bodies,
-                inline_images,
-                attachments,
-            );
+    let mut out = String::new();
+    let mut after_headers = false;
+    for piece in pieces {
+        let chunk = match piece {
+            Piece::Text(t) => t.clone(),
+            Piece::Html(_) => continue,
+            Piece::Headers(fields) => fields.iter().map(|(l, v)| format!("{} : {}", l, v)).collect::<Vec<_>>().join("\n"),
+        };
+        if !out.is_empty() {
+            out.push_str(if after_headers { "\n\n" } else { "\n\n---\n\n" });
         }
+        after_headers = matches!(piece, Piece::Headers(_));
+        out.push_str(&chunk);
     }
+    Some(out)
 }
 
 /// Parcours récursif de l'arbre des messages
@@ -789,6 +894,34 @@ mod tests {
         // A text/plain attachment is an attachment, not body text.
         let names: Vec<_> = root.attachments.iter().map(|a| (a.part_id, a.filename.as_str())).collect();
         assert_eq!(names, vec![(7, "rapport.pdf"), (8, "notes.txt")]);
+    }
+
+    #[test]
+    fn inline_rfc822_and_uppercase_text_plain_are_shown() {
+        let threads = parse_to_dtos(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/fixtures/notmuch/show_moderation.json"
+        )))
+        .unwrap();
+        let sympa = &threads[0].roots[0];
+        let html = sympa.html_body.as_deref().expect("html body");
+        // Sympa's TEXT/PLAIN notice is kept (escaped) before the moderated message.
+        let notice = html.find("Pour distribuer le message &lt;ci-joint&gt;").expect("notice");
+        let from = html.find("<strong>De :</strong> Alice &lt;alice@example.org&gt;").expect("headers");
+        let body = html.find("<p>Bonjour à tous</p>").expect("embedded html");
+        assert!(notice < from && from < body, "{html}");
+        // Only the HTML alternative is in the HTML view.
+        assert_eq!(html.matches("Bonjour à tous").count(), 1, "{html}");
+        let text = sympa.text_body.as_deref().unwrap();
+        assert!(text.contains("Objet : Séminaire") && text.ends_with("Bonjour à tous"), "{text}");
+        assert!(sympa.attachments.is_empty());
+
+        // A forwarded message attached as a file stays an attachment.
+        let fwd = &threads[0].roots[1];
+        assert_eq!(fwd.text_body.as_deref(), Some("Pour info"));
+        assert!(fwd.html_body.is_none());
+        assert_eq!(fwd.attachments.len(), 1);
+        assert_eq!(fwd.attachments[0].content_type, "message/rfc822");
     }
 
     #[test]
