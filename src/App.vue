@@ -569,6 +569,25 @@ async function toggleReadSelection() {
   }
 }
 
+// Sourdine : sur la sélection, sinon sur le fil sous le curseur.
+async function toggleMuteSelection() {
+  const selected = selectedIds.value.size
+    ? messages.value.filter(m => selectedIds.value.has(m.id))
+    : [cursorMessage()].filter((m): m is Message => !!m);
+  if (!selected.length) return;
+  const mute = !selected.every(m => m.tags.includes('muted'));
+  try {
+    await invoke('set_thread_muted', { threadIds: selected.map(m => m.id), muted: mute });
+    selected.forEach(m => {
+      m.tags = mute
+        ? [...new Set([...m.tags.filter(t => t !== 'inbox'), 'muted'])]
+        : m.tags.filter(t => t !== 'muted');
+    });
+  } catch (e) {
+    error.value = String(e);
+  }
+}
+
 // Dernier message (le plus récent) du fil ouvert dans l'onglet actif.
 function latestMessageOfActiveThread(): MessageDto | undefined {
   const tab = openTabs.value.find(t => t.id === activeTabId.value);
@@ -600,6 +619,7 @@ useKeyboardShortcuts({
   delete: () => { if (selectedIds.value.size) deleteThread(); },
   spam: () => { if (selectedIds.value.size) spamThread(); },
   toggleRead: toggleReadSelection,
+  toggleMute: toggleMuteSelection,
   compose: openTabsNew,
   reply: () => replyFromKeyboard('reply'),
   replyAll: () => replyFromKeyboard('reply-all'),
@@ -826,7 +846,7 @@ async function scrollToSelectedMessage() {
             <div class="flex justify-between items-start mb-1 gap-2">
               <div class="truncate text-sm flex-1"
                 :class="msg.tags.includes('unread') ? 'font-bold text-gray-900 dark:text-zinc-100' : 'font-medium'">
-                {{ msg.subject }}
+                <span v-if="msg.tags.includes('muted')" class="mr-1" title="Fil en sourdine" aria-label="En sourdine">🔕</span>{{ msg.subject }}
               </div>
 
               <div class="text-xs whitespace-nowrap"

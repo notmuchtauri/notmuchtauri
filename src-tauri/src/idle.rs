@@ -70,16 +70,15 @@ async fn trigger_sync(account_name: &str, app_handle: &AppHandle) {
 
 /// Enabled tagging rules on the messages indexed since `revision`.
 async fn apply_rules(account_name: &str, revision: u64) {
-    let rules = match ConfigManager::load() {
+    let mut rules = match ConfigManager::load() {
         Ok(config) => config.rules.unwrap_or_default(),
         Err(e) => {
-            eprintln!("[IDLE: {}] ⚠️ Configuration illisible, règles non appliquées : {}", account_name, e);
-            return;
+            eprintln!("[IDLE: {}] ⚠️ Configuration illisible, règles personnelles non appliquées : {}", account_name, e);
+            Vec::new()
         }
     };
-    if !rules.iter().any(|r| r.enabled) {
-        return;
-    }
+    // Last, so that a muted thread stays out of the inbox whatever the other rules do.
+    rules.push(crate::rules::mute_rule());
     let outcomes = tauri::async_runtime::spawn_blocking(move || crate::rules::apply_all(&rules, Some(revision))).await;
     for outcome in outcomes.unwrap_or_default() {
         match outcome.result {

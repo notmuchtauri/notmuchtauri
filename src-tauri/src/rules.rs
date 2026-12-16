@@ -134,6 +134,44 @@ pub fn preview(rule: &TagRule) -> Result<RulePreview, String> {
     Ok(RulePreview { matching: count(&scope)?, to_change: count(&needs_change_query(rule, &scope))? })
 }
 
+pub const MUTED_TAG: &str = "muted";
+
+/// Built-in rule run after the user's: new messages of a muted thread are muted
+/// too and leave the inbox.
+pub fn mute_rule() -> TagRule {
+    TagRule {
+        name: "Fils en sourdine".to_string(),
+        query: format!("thread:{{tag:{MUTED_TAG}}}"),
+        add: vec![MUTED_TAG.to_string()],
+        remove: vec!["inbox".to_string()],
+        enabled: true,
+    }
+}
+
+/// `thread:a or thread:b`, for notmuch thread ids (hexadecimal) only.
+pub fn threads_query(thread_ids: &[String]) -> Result<String, String> {
+    if thread_ids.is_empty() {
+        return Err("Aucun fil sélectionné.".to_string());
+    }
+    if let Some(bad) = thread_ids.iter().find(|id| id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric())) {
+        return Err(format!("Identifiant de fil invalide : {bad}"));
+    }
+    Ok(thread_ids.iter().map(|id| format!("thread:{id}")).collect::<Vec<_>>().join(" or "))
+}
+
+/// Mutes (`+muted -inbox`) or unmutes (`-muted`, the thread stays out of the inbox) threads.
+pub fn set_muted(thread_ids: &[String], muted: bool) -> Result<(), String> {
+    let query = threads_query(thread_ids)?;
+    let mut args = vec!["tag"];
+    if muted {
+        args.extend(["+muted", "-inbox"]);
+    } else {
+        args.push("-muted");
+    }
+    args.extend(["--", &query]);
+    notmuch(&args).map(|_| ())
+}
+
 /// Applies one rule; returns how many messages changed.
 pub fn apply(rule: &TagRule, since: Option<u64>) -> Result<u64, String> {
     validate(rule)?;
@@ -199,6 +237,19 @@ mod tests {
         assert_eq!(scoped_query(&r, None), "(from:a@b or to:list)");
         assert_eq!(parse_revision("640860\t17213987-42f5\t4625424\n"), Some(4625424));
         assert_eq!(parse_revision("640860\n"), None);
+    }
+
+    #[test]
+    fn mute_rule_and_thread_queries() {
+        let rule = mute_rule();
+        assert!(validate(&rule).is_ok());
+        assert_eq!(
+            needs_change_query(&rule, &scoped_query(&rule, Some(5))),
+            "(thread:{tag:muted}) and lastmod:5.. and (not tag:\"muted\" or tag:\"inbox\")"
+        );
+        assert_eq!(threads_query(&["00ab".into(), "00cd".into()]).unwrap(), "thread:00ab or thread:00cd");
+        assert!(threads_query(&[]).is_err());
+        assert!(threads_query(&["a or tag:x".into()]).is_err());
     }
 
     #[test]

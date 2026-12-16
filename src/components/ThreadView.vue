@@ -1,9 +1,19 @@
 <template>
   <div ref="threadRoot" class="max-w-8xl mx-auto p-2 space-y-8">
     <div v-for="(thread, threadIndex) in threads" :key="threadIndex" class="space-y-4">
-      <h2 class="text-xl font-bold text-gray-800 border-b pb-2 mb-4">
-        Sujet : {{ thread.roots[0]?.subject || 'Sans objet' }}
-      </h2>
+      <div class="flex items-start gap-2 border-b pb-2 mb-4">
+        <h2 class="flex-1 text-xl font-bold text-gray-800">
+          Sujet : {{ thread.roots[0]?.subject || 'Sans objet' }}
+        </h2>
+        <button v-if="threadIndex === 0 && threadId" type="button" data-mute-toggle
+          class="shrink-0 px-2 py-1 text-xs rounded-md border transition-colors disabled:opacity-60"
+          :class="isMuted ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100' : 'border-gray-200 text-gray-600 hover:bg-gray-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800'"
+          :title="isMuted ? 'Les nouvelles réponses reviendront dans la boîte de réception' : 'Retire le fil de la boîte de réception, ainsi que ses prochaines réponses'"
+          :disabled="muteBusy" @click="toggleMute">
+          {{ isMuted ? '🔔 Réactiver' : '🔕 Mettre en sourdine' }}
+        </button>
+      </div>
+      <p v-if="threadIndex === 0 && muteError" class="text-xs text-red-600">{{ muteError }}</p>
                           <!-- INSÉRER ICI VOTRE COMPOSANT AI Copilot -->
         <AiCopilot v-if="config()?.llm && config().llm?.api_key && 
         config().llm?.api_url && config().llm?.model"  
@@ -88,6 +98,27 @@ const threadTags = computed(() => [...new Set(allMessages.value.flatMap(m => m.t
 async function applyThreadTag(tag: string) {
   await invoke('modify_thread_tag', { threadIds: [props.threadId], tag, action: 'add' })
   allMessages.value.forEach(m => { if (!m.tags.includes(tag)) m.tags = [...m.tags, tag] })
+}
+
+// --- Sourdine ---
+const isMuted = computed(() => threadTags.value.includes('muted'))
+const muteBusy = ref(false)
+const muteError = ref('')
+
+async function toggleMute() {
+  const mute = !isMuted.value
+  muteBusy.value = true
+  muteError.value = ''
+  try {
+    await invoke('set_thread_muted', { threadIds: [props.threadId], muted: mute })
+    allMessages.value.forEach(m => {
+      m.tags = mute ? [...new Set([...m.tags.filter(t => t !== 'inbox'), 'muted'])] : m.tags.filter(t => t !== 'muted')
+    })
+  } catch (e) {
+    muteError.value = String(e)
+  } finally {
+    muteBusy.value = false
+  }
 }
 
 const taskPrefill = ref<{ taskName?: string; due?: string } | null>(null)
