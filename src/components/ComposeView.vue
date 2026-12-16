@@ -17,6 +17,11 @@
       </div>
     </div>
 
+    <!-- Résultat de l'envoi -->
+    <div v-if="errorMsg" role="alert" data-compose-error class="px-4 py-2 text-sm text-red-700 bg-red-50 border-b border-red-200">{{ errorMsg }}</div>
+    <div v-else-if="successMsg" role="status" data-compose-status class="px-4 py-2 text-sm border-b"
+      :class="successMsg.includes('boîte d\'envoi') ? 'text-amber-800 bg-amber-50 border-amber-200' : 'text-green-700 bg-green-50 border-green-200'">{{ successMsg }}</div>
+
     <!-- Formulaire (Champs d'entête) -->
     <div class="flex flex-col px-4 py-2 space-y-2 border-b border-gray-200 bg-gray-50 text-sm">
 
@@ -850,7 +855,7 @@ const sendEmail = async () => {
       isHtml: props.isHtml,
       attachments: attachmentPayload,
       account: form.account,
-      sentFolder: form.account ? accounts.value?.find(a => a.id = form.account)?.sent_folder || props.config?.default_sent_folder : props.config?.default_sent_folder
+      sentFolder: form.account ? accounts.value?.find(a => a.id === form.account)?.sent_folder || props.config?.default_sent_folder : props.config?.default_sent_folder
     }
     if (payload.to.length === 0) {
       errorMsg.value = "Veuillez spécifier au moins un destinataire.";
@@ -858,14 +863,16 @@ const sendEmail = async () => {
       return;
     }
 
-    await invoke('send_email', { payload })
-    successMsg.value = "Message envoyé avec succès !";
+    const outcome = await invoke<{ queued: boolean; reason: string | null }>('send_email', { payload })
+    successMsg.value = outcome.queued
+      ? `Serveur injoignable : message placé dans la boîte d'envoi, il partira automatiquement.${outcome.reason ? ` (${outcome.reason})` : ''}`
+      : "Message envoyé avec succès !";
     emit('sent', props.tabsId)
     setTimeout(() => {
       close();
       // Reset du formulaire pour le prochain message
       form.to = ''; form.cc = ''; form.bcc = ''; form.subject = ''; form.body = '';
-    }, 1500);
+    }, outcome.queued ? 4000 : 1500);
   } catch (error) {
     console.error("Erreur lors de l'envoi de l'email:", error)
     errorMsg.value = `Erreur lors de l'envoi : ${error}`;

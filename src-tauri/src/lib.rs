@@ -13,6 +13,7 @@ mod address_book;
 mod ics;
 mod rules;
 mod notifications;
+mod outbox;
 mod mailing_lists;
 #[cfg(test)]
 mod test_support;
@@ -170,11 +171,50 @@ fn modify_thread_tag(thread_ids: Vec<&str>, tag: &str, action: &str) -> Result<(
     NotMuchWrapper::modify_thread_tag(thread_ids, &tag, &action).map_err(|e| e.to_string())
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SendOutcome {
+    /// Kept in the outbox (network or server unavailable), sent again later.
+    queued: bool,
+    reason: Option<String>,
+}
+
 #[tauri::command]
-async fn send_email(payload: EmailPayload) -> Result<(), String> {
-    MSMTPWrapper::send_email(payload)
+async fn send_email(app: tauri::AppHandle, payload: EmailPayload) -> Result<SendOutcome, String> {
+    use tauri::Emitter;
+    match MSMTPWrapper::send_email(payload).await? {
+        outbox::Delivery::Sent => Ok(SendOutcome { queued: false, reason: None }),
+        outbox::Delivery::Queued(reason) => {
+            let _ = app.emit("outbox-changed", ());
+            Ok(SendOutcome { queued: true, reason: Some(reason) })
+        }
+    }
+}
+
+/// Messages waiting in the outbox.
+#[tauri::command]
+async fn outbox_list() -> Result<Vec<outbox::OutboxEntry>, String> {
+    tauri::async_runtime::spawn_blocking(outbox::list).await.map_err(|e| e.to_string())?
+}
+
+/// Tries to send now: one message (even one stopped after a permanent error) or all waiting ones.
+#[tauri::command]
+async fn outbox_send_now(app: tauri::AppHandle, id: Option<String>) -> Result<outbox::FlushReport, String> {
+    use tauri::Emitter;
+    let report = tauri::async_runtime::spawn_blocking(move || outbox::flush(id.as_deref()))
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())??;
+    let _ = app.emit("outbox-changed", ());
+    Ok(report)
+}
+
+/// Deletes a message from the outbox without sending it.
+#[tauri::command]
+async fn outbox_cancel(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    use tauri::Emitter;
+    tauri::async_runtime::spawn_blocking(move || outbox::cancel(&id)).await.map_err(|e| e.to_string())??;
+    let _ = app.emit("outbox-changed", ());
+    Ok(())
 }
 
 #[tauri::command]
@@ -527,6 +567,43 @@ async fn set_thread_muted(thread_ids: Vec<String>, muted: bool) -> Result<(), St
         .map_err(|e| e.to_string())?
 }
 
+mod outbox_daemon {
+    use std::time::Duration;
+    use tauri::{AppHandle, Emitter};
+
+    /// Sends the waiting messages; tells the UI when something changed.
+    pub async fn flush(app: &AppHandle) {
+        let report = tauri::async_runtime::spawn_blocking(|| {
+            if crate::outbox::list().map(|l| l.iter().any(|e| !e.stopped)).unwrap_or(false) {
+                crate::outbox::flush(None).map(Some)
+            } else {
+                Ok(None)
+            }
+        })
+        .await;
+        match report {
+            Ok(Ok(Some(r))) => {
+                if r.sent > 0 {
+                    println!("[outbox] 📤 {} message(s) envoyé(s), {} en attente", r.sent, r.waiting);
+                }
+                let _ = app.emit("outbox-changed", ());
+            }
+            Ok(Err(e)) => eprintln!("[outbox] ❌ {e}"),
+            _ => {}
+        }
+    }
+
+    pub fn start(app: AppHandle) {
+        tauri::async_runtime::spawn(async move {
+            let mut ticker = tokio::time::interval(Duration::from_secs(120));
+            loop {
+                ticker.tick().await;
+                flush(&app).await;
+            }
+        });
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -537,10 +614,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|_app| {
-            // Lance la tâche de fond (Daemon) Outbox de façon non bloquante
-            tauri::async_runtime::spawn(async {
-                MSMTPWrapper::process_outbox_daemon().await;
-            });
+            // Boîte d'envoi : nouvel essai toutes les 2 minutes (et après chaque synchronisation).
+            outbox_daemon::start(_app.handle().clone());
              address_book::start_background_refresh();
             let app_handle = _app.handle().clone();
             start_imap_idle_daemons(app_handle);
@@ -563,6 +638,9 @@ pub fn run() {
             suggest_thread_actions,
             summarize_threads,
             mailing_lists,
+            outbox_list,
+            outbox_send_now,
+            outbox_cancel,
             preview_tag_rule,
             apply_tag_rule,
             set_thread_muted,
