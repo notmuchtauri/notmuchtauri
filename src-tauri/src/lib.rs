@@ -86,7 +86,9 @@ fn search_messages(
 
      let flattened_messages = raw_data.messages
         .into_iter()
-        .map(|elem| Message {
+        .map(|elem| {
+            let is_read = !elem.tags.iter().any(|t| t == "unread");
+            Message {
             id: elem.thread,
             subject: elem.subject,
             from: elem.authors,
@@ -94,8 +96,9 @@ fn search_messages(
             date: elem.date_relative,
             body: "".to_string(),
             tags: elem.tags,
-            is_read: false,
+            is_read,
             has_attachments: false,
+            }
         })
         .collect();
         let res =         SearchResult { messages: flattened_messages, total: raw_data.total };
