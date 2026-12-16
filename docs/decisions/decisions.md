@@ -176,18 +176,24 @@
 
 ---
 
-## ADR-012 : Absence de tests automatisés
+## ADR-012 : Stratégie de tests automatisés
 
-**Statut** : À corriger (dette — voir T-10, T-11)
+**Statut** : Adopté (remplace « Absence de tests automatisés » ; T-10, T-11)
 
-**Contexte** : Le projet ne contient actuellement aucun test unitaire Rust ni test d'intégration Tauri.
+**Contexte** : Le MVP a été livré sans aucun test. Les régressions sur le parsing notmuch et le contrat IPC n'étaient pas détectées.
 
-**Décision initiale** : Tests différés pour accélérer le MVP.
+**Décision** :
+- Tests Rust inline (`#[cfg(test)]`) sur fixtures JSON, sans dépendance externe.
+- Contrat IPC testé via `tauri::test::mock_builder()` avec le JSON du frontend.
+- Binaires CLI mockés par un faux exécutable en tête de `PATH` (aucune abstraction ajoutée au code de production).
+- Environnement isolé (`HOME`, `XDG_CONFIG_HOME`, répertoire courant) derrière un verrou global.
+- Détail : `docs/arch/testing.md`.
 
-**Impact** :
-- ❌ Régressions non détectées sur le parsing notmuch
-- ❌ Pas de validation de contrat IPC Tauri
-- → Priorité : tests unitaires du parser `notmuch.rs` (parsing MIME + ThreadNode)
+**Conséquences** :
+- ✅ Parsing notmuch, config et contrat IPC couverts, exécutables en CI
+- ✅ La config réelle de l'utilisateur n'est jamais lue ni écrite par les tests
+- ❌ Mocks CLI Unix uniquement
+- ❌ Pas de tests frontend (Vitest) ni end-to-end pour l'instant
 
 ---
 

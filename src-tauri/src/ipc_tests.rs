@@ -1,0 +1,145 @@
+//! IPC contract tests: commands are invoked through Tauri's mock runtime with the
+//! same JSON the frontend sends, and the JSON responses are checked.
+//!
+//! External binaries are mocked by putting a fake executable first in `PATH`
+//! (see docs/arch/testing.md); the user's HOME and config are never touched.
+
+use serde_json::{json, Value};
+use std::fs;
+use std::path::Path;
+use tauri::ipc::{CallbackFn, InvokeBody};
+use tauri::test::{get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY};
+use tauri::webview::InvokeRequest;
+use tauri::{WebviewWindow, WebviewWindowBuilder};
+
+use crate::test_support::{isolated_home, IsolatedHome};
+
+const SEARCH_JSON: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/notmuch/search.json"));
+
+fn webview() -> WebviewWindow<MockRuntime> {
+    let app = mock_builder()
+        .invoke_handler(tauri::generate_handler![
+            crate::get_config,
+            crate::save_config,
+            crate::search_messages
+        ])
+        .build(mock_context(noop_assets()))
+        .expect("failed to build mock app");
+    WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap()
+}
+
+fn invoke(webview: &WebviewWindow<MockRuntime>, cmd: &str, args: Value) -> Result<Value, Value> {
+    get_ipc_response(
+        webview,
+        InvokeRequest {
+            cmd: cmd.into(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: "tauri://localhost".parse().unwrap(),
+            body: InvokeBody::Json(args),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        },
+    )
+    .map(|body| body.deserialize::<Value>().unwrap())
+}
+
+/// Installs a fake `notmuch` (a shell script) first in PATH.
+#[cfg(unix)]
+fn fake_notmuch(env: &mut IsolatedHome, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = env.dir.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let exe = bin.join("notmuch");
+    fs::write(&exe, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut paths = vec![bin];
+    paths.extend(std::env::split_paths(&path));
+    env.set_var("PATH", std::env::join_paths(paths).unwrap());
+}
+
+#[test]
+fn get_config_returns_defaults_with_frontend_field_names() {
+    let _env = isolated_home("ipc-get-config");
+    let cfg = invoke(&webview(), "get_config", json!({})).unwrap();
+    for key in ["limit", "accounts", "calendaremail", "maildir_stores", "shortcuts", "llm"] {
+        assert!(cfg.get(key).is_some(), "missing field {key} in {cfg}");
+    }
+    assert_eq!(cfg["calendaremail"], Value::Null);
+}
+
+#[test]
+fn save_config_then_get_config_round_trips() {
+    let env = isolated_home("ipc-save-config");
+    let wv = webview();
+    let sent = json!({
+        "limit": 50,
+        "rmtmmail": "tasks@example.org",
+        "accounts": [{"id": "w", "label": "Work", "email": "me@example.org", "sent_folder": "Sent"}],
+        "shortcuts": [{"shortcut": "\\sumup", "text": "Résume"}]
+    });
+    invoke(&wv, "save_config", json!({ "config": sent })).unwrap();
+    assert!(Path::new(&env.dir).join(".config/notmuchtauri/config.json").exists());
+
+    let cfg = invoke(&wv, "get_config", json!({})).unwrap();
+    assert_eq!(cfg["limit"], 50);
+    assert_eq!(cfg["rmtmmail"], "tasks@example.org");
+    assert_eq!(cfg["accounts"][0]["email"], "me@example.org");
+    assert_eq!(cfg["accounts"][0]["is_default"], true);
+    assert_eq!(cfg["shortcuts"][0]["shortcut"], "\\sumup");
+}
+
+#[test]
+fn save_config_rejects_malformed_payload() {
+    let _env = isolated_home("ipc-save-bad");
+    let err = invoke(&webview(), "save_config", json!({ "config": { "limit": "many" } })).unwrap_err();
+    assert!(err.as_str().unwrap_or_default().contains("config"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn search_messages_maps_notmuch_output() {
+    let mut env = isolated_home("ipc-search");
+    let fixture = env.dir.join("search.json");
+    fs::write(&fixture, SEARCH_JSON).unwrap();
+    let script = format!(
+        "case \"$1\" in count) echo 2 ;; search) echo \"$@\" > \"{args}\"; cat \"{fixture}\" ;; *) exit 2 ;; esac",
+        args = env.dir.join("args").display(),
+        fixture = fixture.display()
+    );
+    fake_notmuch(&mut env, &script);
+
+    let res = invoke(
+        &webview(),
+        "search_messages",
+        json!({ "query": "tag:inbox", "limit": 10, "sort": "newest-first", "offset": 20 }),
+    )
+    .unwrap();
+
+    let args = fs::read_to_string(env.dir.join("args")).unwrap();
+    assert_eq!(args.trim(), "search --format=json --limit 10 --sort newest-first --offset 20 tag:inbox");
+
+    assert_eq!(res["total"], 2);
+    let msgs = res["messages"].as_array().unwrap();
+    assert_eq!(msgs.len(), 2);
+    assert_eq!(msgs[0]["id"], "0000000000000001");
+    assert_eq!(msgs[0]["from"], "Alice| Bob");
+    assert_eq!(msgs[0]["date"], "Today 09:00");
+    // T-01 / T-02: flags derived from notmuch tags.
+    assert_eq!((msgs[0]["is_read"].as_bool(), msgs[0]["has_attachments"].as_bool()), (Some(true), Some(true)));
+    assert_eq!((msgs[1]["is_read"].as_bool(), msgs[1]["has_attachments"].as_bool()), (Some(false), Some(false)));
+}
+
+#[cfg(unix)]
+#[test]
+fn search_messages_reports_notmuch_failure() {
+    let mut env = isolated_home("ipc-search-fail");
+    fake_notmuch(
+        &mut env,
+        "case \"$1\" in count) echo 0 ;; *) echo 'database locked' >&2; exit 1 ;; esac",
+    );
+    let err = invoke(&webview(), "search_messages", json!({ "query": "*" })).unwrap_err();
+    let msg = err.as_str().unwrap();
+    assert!(msg.contains("notmuch search failed") && msg.contains("database locked"), "{msg}");
+}

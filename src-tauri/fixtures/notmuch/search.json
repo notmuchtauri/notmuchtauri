@@ -1,0 +1,8 @@
+[
+  {"thread": "0000000000000001", "timestamp": 1765900000, "date_relative": "Today 09:00",
+   "matched": 1, "total": 2, "authors": "Alice| Bob", "subject": "Rapport",
+   "query": ["id:root@example.org", null], "tags": ["attachment", "inbox"]},
+  {"thread": "0000000000000002", "timestamp": 1765800000, "date_relative": "Yesterday",
+   "matched": 1, "total": 1, "authors": "Carol", "subject": "Réunion",
+   "query": ["id:meet@example.org", null], "tags": ["inbox", "unread"]}
+]
