@@ -133,6 +133,9 @@
               </div>
             </section>
 
+            <!-- Section : Règles de tri -->
+            <TagRulesEditor v-model="ruleDrafts" />
+
             <!-- Section : Comptes Email -->
             <section>
               <div class="flex justify-between items-center mb-4 border-b pb-2 dark:border-zinc-800">
@@ -218,6 +221,8 @@
 import { ref, PropType } from 'vue';
 import { invoke } from '@tauri-apps/api/core'; // Ou '@tauri-apps/api/tauri' selon la v1 ou v2
 import { AppConfig } from '../types';
+import TagRulesEditor from './TagRulesEditor.vue';
+import { isBlank, toDraft, toRule, type RuleDraft } from '../utils/tagRules';
 
 
 const props = defineProps({
@@ -233,6 +238,7 @@ const emit = defineEmits<{
 
 const isOpen = ref(false);
 const isSaving = ref(false);
+const ruleDrafts = ref<RuleDraft[]>([]);
 
 const localConfig = ref<AppConfig>({
   root_mail_dir:'',
@@ -262,6 +268,7 @@ const openModal = () => {
   // S'assurer que les tableaux et sous-objets existent pour éviter les crashs
   if (!localConfig.value.accounts) localConfig.value.accounts = [];
   if (!localConfig.value.shortcuts) localConfig.value.shortcuts = [];
+  ruleDrafts.value = (localConfig.value.rules ?? []).map(toDraft);
   if (!localConfig.value.llm) {
     localConfig.value.llm = { api_url: "", api_key: "", model: "" };
   }
@@ -337,7 +344,9 @@ const saveConfig = async () => {
       shortcuts: localConfig.value.shortcuts?.map(short => ({
         ...short,
         shortcut: short.shortcut.trim()
-      })) || []
+      })) || [],
+
+      rules: ruleDrafts.value.filter(d => !isBlank(d)).map(toRule),
     };
 
     // Appel à la commande backend Rust
