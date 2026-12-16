@@ -743,3 +743,84 @@ pub fn find_text_parts(parts: &[Value]) -> Vec<&Value> {
 
     found
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SHOW_THREAD: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/fixtures/notmuch/show_thread.json"
+    ));
+
+    #[test]
+    fn parses_thread_tree_and_headers() {
+        let threads = parse_to_dtos(SHOW_THREAD).unwrap();
+        assert_eq!(threads.len(), 1);
+        let root = &threads[0].roots[0];
+        assert_eq!(root.id, "root@example.org");
+        assert_eq!(root.subject, "Rapport");
+        assert_eq!(root.from, "Alice <alice@example.org>");
+        assert_eq!(root.cc, "carol@example.org");
+        assert_eq!(root.timestamp, 1765900000);
+        assert_eq!(root.replies.len(), 1);
+        let reply = &root.replies[0];
+        assert_eq!(reply.subject, "Re: Rapport");
+        // Missing optional headers become empty strings.
+        assert_eq!(reply.to, "");
+        assert_eq!(reply.text_body.as_deref(), Some("Merci"));
+        assert!(reply.html_body.is_none());
+    }
+
+    #[test]
+    fn dispatches_bodies_inline_images_and_attachments() {
+        let threads = parse_to_dtos(SHOW_THREAD).unwrap();
+        let root = &threads[0].roots[0];
+        assert_eq!(root.text_body.as_deref(), Some("Bonjour Bob"));
+        assert_eq!(root.html_body.as_deref(), Some("<p>Bonjour <img src=\"cid:logo@x\"></p>"));
+
+        assert_eq!(root.inline_images.len(), 1);
+        assert_eq!(root.inline_images[0].part_id, 6);
+        assert_eq!(root.inline_images[0].content_id.as_deref(), Some("logo@x"));
+
+        // A text/plain attachment is an attachment, not body text.
+        let names: Vec<_> = root.attachments.iter().map(|a| (a.part_id, a.filename.as_str())).collect();
+        assert_eq!(names, vec![(7, "rapport.pdf"), (8, "notes.txt")]);
+    }
+
+    #[test]
+    fn rejects_invalid_json() {
+        let err = parse_to_dtos("{not json").unwrap_err().to_string();
+        assert!(err.contains("Erreur parsing JSON notmuch"), "{err}");
+    }
+
+    #[test]
+    fn find_text_parts_recurses_into_multiparts() {
+        let threads: NotmuchOutputShow = serde_json::from_str(SHOW_THREAD).unwrap();
+        let body = threads[0][0].0.body.as_ref().unwrap();
+        let types: Vec<_> = find_text_parts(body)
+            .iter()
+            .map(|p| p["id"].as_u64().unwrap())
+            .collect();
+        assert_eq!(types, vec![4, 5, 8]);
+    }
+
+    #[test]
+    fn reply_body_quotes_original_headers_and_content() {
+        let original = Message {
+            id: "t1".into(),
+            subject: " Rapport ".into(),
+            from: "Alice".into(),
+            to: "Bob".into(),
+            date: "hier".into(),
+            body: "<p>Contenu</p>".into(),
+            tags: vec![],
+            is_read: true,
+            has_attachments: false,
+        };
+        let html = prepare_reply_body(&original);
+        for expected in ["<b>De: </b> Alice", "<b>À: </b> Bob", "<b>Objet: </b>Rapport<", "<p>Contenu</p>"] {
+            assert!(html.contains(expected), "missing {expected:?} in {html}");
+        }
+    }
+}

@@ -395,4 +395,32 @@ mod tests {
         assert_eq!(fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
         assert!(!p.with_extension("json.tmp").exists());
     }
+
+    #[test]
+    fn save_then_load_round_trip_in_isolated_home() {
+        let _env = crate::test_support::isolated_home("config-roundtrip");
+        let mut cfg = AppConfig::default();
+        cfg.rmtmmail = Some("tasks@example.org".into());
+        cfg.calendaremail = Some("cal@example.org".into());
+        cfg.accounts = Some(vec![AccountConfig {
+            id: "work".into(),
+            label: "Work".into(),
+            email: "me@example.org".into(),
+            sent_folder: Some("Sent".into()),
+            is_default: None,
+        }]);
+        ConfigManager::save(&cfg).unwrap();
+
+        let path = ConfigManager::config_file_path().unwrap();
+        assert!(path.ends_with("notmuchtauri/config.json"), "{}", path.display());
+        assert!(path.starts_with(std::env::var("XDG_CONFIG_HOME").unwrap()));
+
+        let loaded = ConfigManager::load().unwrap();
+        assert_eq!(loaded.rmtmmail.as_deref(), Some("tasks@example.org"));
+        assert_eq!(loaded.calendaremail.as_deref(), Some("cal@example.org"));
+        let accounts = loaded.accounts.unwrap();
+        assert_eq!(accounts.len(), 1);
+        // The only account becomes the default one.
+        assert_eq!(accounts[0].is_default, Some(true));
+    }
 }

@@ -1,0 +1,48 @@
+//! Helpers shared by tests that touch process-wide state (environment variables).
+
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+
+static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+/// Points `HOME` and `XDG_CONFIG_HOME` at a fresh temporary directory for the
+/// lifetime of the guard, so tests never read or write the user's real files.
+/// Tests run in parallel threads: every test that changes the environment must hold it.
+pub struct IsolatedHome {
+    pub dir: PathBuf,
+    saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
+    _lock: MutexGuard<'static, ()>,
+}
+
+pub fn isolated_home(name: &str) -> IsolatedHome {
+    let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("notmuchtauri-home-{}-{}", name, std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join(".config")).unwrap();
+    let mut saved = Vec::new();
+    for (key, val) in [("HOME", dir.clone()), ("XDG_CONFIG_HOME", dir.join(".config"))] {
+        saved.push((key, std::env::var_os(key)));
+        std::env::set_var(key, val);
+    }
+    IsolatedHome { dir, saved, _lock: lock }
+}
+
+impl IsolatedHome {
+    /// Sets another variable, restored when the guard is dropped.
+    pub fn set_var(&mut self, key: &'static str, val: impl AsRef<std::ffi::OsStr>) {
+        self.saved.push((key, std::env::var_os(key)));
+        std::env::set_var(key, val);
+    }
+}
+
+impl Drop for IsolatedHome {
+    fn drop(&mut self) {
+        for (key, val) in self.saved.drain(..).rev() {
+            match val {
+                Some(v) => std::env::set_var(key, v),
+                None => std::env::remove_var(key),
+            }
+        }
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
