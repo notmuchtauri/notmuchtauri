@@ -12,7 +12,7 @@ use tauri::test::{get_ipc_response, mock_builder, mock_context, noop_assets, Moc
 use tauri::webview::InvokeRequest;
 use tauri::{WebviewWindow, WebviewWindowBuilder};
 
-use crate::test_support::{isolated_home, IsolatedHome};
+use crate::test_support::{fake_notmuch, isolated_home};
 
 const SEARCH_JSON: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/notmuch/search.json"));
 
@@ -43,21 +43,6 @@ fn invoke(webview: &WebviewWindow<MockRuntime>, cmd: &str, args: Value) -> Resul
         },
     )
     .map(|body| body.deserialize::<Value>().unwrap())
-}
-
-/// Installs a fake `notmuch` (a shell script) first in PATH.
-#[cfg(unix)]
-fn fake_notmuch(env: &mut IsolatedHome, script: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    let bin = env.dir.join("bin");
-    fs::create_dir_all(&bin).unwrap();
-    let exe = bin.join("notmuch");
-    fs::write(&exe, format!("#!/bin/sh\n{script}\n")).unwrap();
-    fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let mut paths = vec![bin];
-    paths.extend(std::env::split_paths(&path));
-    env.set_var("PATH", std::env::join_paths(paths).unwrap());
 }
 
 #[test]

@@ -42,7 +42,8 @@
             <button @click="removeRecipient('to', addr.email)" class="hover:text-blue-900">×</button>
           </div>
 
-          <input v-model="queries['to']" @input="onInputChanged('to')" @keydown.enter="completeAddress('to')"
+          <input v-model="queries['to']" @input="onInputChanged('to')" @keydown.enter.prevent="completeAddress('to')" @keydown="onSeparatorKey('to', $event)"
+            @paste="onPasteAddresses('to', $event)" @blur="onRecipientBlur('to')"
             @keydown.down.prevent="highlightNext('to')" @keydown.up.prevent="highlightPrev('to')"
             class="flex-1 outline-none bg-transparent text-sm" />
 
@@ -73,7 +74,8 @@
             <button @click="removeRecipient('cc', addr.email)" class="hover:text-blue-900">×</button>
           </div>
 
-          <input v-model="queries['cc']" @input="onInputChanged('cc')" @keydown.enter="completeAddress('cc')"
+          <input v-model="queries['cc']" @input="onInputChanged('cc')" @keydown.enter.prevent="completeAddress('cc')" @keydown="onSeparatorKey('cc', $event)"
+            @paste="onPasteAddresses('cc', $event)" @blur="onRecipientBlur('cc')"
             @keydown.down.prevent="highlightNext('cc')" @keydown.up.prevent="highlightPrev('cc')"
             class="flex-1 outline-none bg-transparent text-sm" />
 
@@ -103,7 +105,8 @@
             <button @click="removeRecipient('bcc', addr.email)" class="hover:text-blue-900">×</button>
           </div>
 
-          <input v-model="queries['bcc']" @input="onInputChanged('bcc')" @keydown.enter="completeAddress('bcc')"
+          <input v-model="queries['bcc']" @input="onInputChanged('bcc')" @keydown.enter.prevent="completeAddress('bcc')" @keydown="onSeparatorKey('bcc', $event)"
+            @paste="onPasteAddresses('bcc', $event)" @blur="onRecipientBlur('bcc')"
             @keydown.down.prevent="highlightNext('bcc')" @keydown.up.prevent="highlightPrev('bcc')"
             class="flex-1 outline-none bg-transparent text-sm" />
 
@@ -343,44 +346,98 @@ function getDropdownStyle() {
   return { top: '100%', left: '0px', zIndex: '1000' };
 }
 
-let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-async function onInputChanged(field: 'to' | 'cc' | 'bcc') {
-  const q = queries.value[field];
-  if (debounceTimer) clearTimeout(debounceTimer);
-  if (q.length < 5) {
-    suggestions.value[field] = [];
-    return;
+type RecipientField = 'to' | 'cc' | 'bcc'
+const MIN_QUERY_LENGTH = 2
+// Une minuterie par champ : taper dans « Cc » n'annule plus la recherche de « À ».
+const debounceTimers: Partial<Record<RecipientField, ReturnType<typeof setTimeout>>> = {}
+
+async function onInputChanged(field: RecipientField) {
+  const q = queries.value[field].trim()
+  clearTimeout(debounceTimers[field])
+  if (q.length < MIN_QUERY_LENGTH) {
+    suggestions.value[field] = []
+    isSearching.value[field] = false
+    return
   }
-  isSearching.value[field] = true; // Show loading state immediately
-  debounceTimer = setTimeout(async () => {
-    const results = await invoke<AddressMatch[]>('lookup_address', { query: q, limit: 20 });
-    if (queries.value[field] === q) {
-      suggestions.value[field] = results;
-      highlightedIndex.value[field] = 0;
+  isSearching.value[field] = true
+  debounceTimers[field] = setTimeout(async () => {
+    try {
+      const results = await invoke<AddressMatch[]>('lookup_address', { query: q, limit: 20 })
+      if (queries.value[field].trim() === q) {
+        suggestions.value[field] = results
+        highlightedIndex.value[field] = 0
+      }
+    } catch (e) {
+      console.error('Recherche d\'adresses impossible :', e)
+      if (queries.value[field].trim() === q) suggestions.value[field] = []
+    } finally {
+      if (queries.value[field].trim() === q) isSearching.value[field] = false
     }
-    isSearching.value[field] = false; // Hide loading state
-  }, 150);
+  }, 150)
 }
 
-function selectAddress(field: 'to' | 'cc' | 'bcc', addr: AddressMatch) {
-  // Optional: Validate if the string looks like an email before adding
+// Le champ envoyé (form.to / cc / bcc) suit toujours les pastilles affichées.
+function syncForm(field: RecipientField) {
+  form[field] = recipients.value[field].map(r => r.email).join(',')
+}
+
+/** « Nom <a@b> », « <a@b> » ou « a@b » ; null si ce n'est pas une adresse. */
+function parseAddress(raw: string): AddressMatch | null {
+  const text = raw.trim()
+  const angle = text.match(/^(.*)<([^<>\s]+@[^<>\s]+)>$/)
+  if (angle) {
+    const name = angle[1].trim().replace(/^"|"$/g, '')
+    return { name: name || angle[2], email: angle[2] }
+  }
+  return /^[^\s@<>,;]+@[^\s@<>,;]+$/.test(text) ? { name: text, email: text } : null
+}
+
+function selectAddress(field: RecipientField, addr: AddressMatch) {
   if (!addr.email.includes('@')) {
-    // You could show an error toast here: "Invalid email address"
-    console.error("Invalid email format");
-    return;
+    console.error('Adresse invalide :', addr.email)
+    return
   }
-
-  recipients.value[field].push(addr);
-  queries.value[field] = ''; // clear input
-  suggestions.value[field] = []; // hide dropdown
-  const emails = []
-  for (const s of recipients.value[field].values()) {
-    emails.push(s.email);
+  if (!recipients.value[field].some(r => r.email.toLowerCase() === addr.email.toLowerCase())) {
+    recipients.value[field].push(addr)
   }
-  form[field] = emails.join(',')
+  queries.value[field] = ''
+  suggestions.value[field] = []
+  isSearching.value[field] = false
+  clearTimeout(debounceTimers[field])
+  syncForm(field)
 }
-function removeRecipient(field: 'to' | 'cc' | 'bcc', email: string) {
-  recipients.value[field] = recipients.value[field].filter(a => a.email !== email);
+
+function removeRecipient(field: RecipientField, email: string) {
+  recipients.value[field] = recipients.value[field].filter(a => a.email !== email)
+  syncForm(field)
+}
+
+/** Virgule ou point-virgule : valide l'adresse en cours de saisie. */
+function onSeparatorKey(field: RecipientField, event: KeyboardEvent) {
+  if (event.key !== ',' && event.key !== ';') return
+  event.preventDefault()
+  completeAddress(field)
+}
+
+/** Collage de plusieurs adresses (séparées par virgule, point-virgule ou retour à la ligne). */
+function onPasteAddresses(field: RecipientField, event: ClipboardEvent) {
+  const text = event.clipboardData?.getData('text') ?? ''
+  const parts = text.split(/[,;\n]+/).map(p => p.trim()).filter(Boolean)
+  const parsed = parts.map(parseAddress)
+  if (parts.length < 2 && !parsed[0]) return // collage simple : comportement normal
+  event.preventDefault()
+  parsed.forEach(a => a && selectAddress(field, a))
+  const invalid = parts.filter((_, i) => !parsed[i])
+  queries.value[field] = invalid.join(', ')
+}
+
+/** En quittant le champ, une adresse complète tapée n'est pas perdue. */
+function onRecipientBlur(field: RecipientField) {
+  setTimeout(() => {
+    const addr = parseAddress(queries.value[field])
+    if (addr) selectAddress(field, addr)
+    suggestions.value[field] = []
+  }, 150) // laisse passer le clic sur une suggestion
 }
 
 function highlightNext(field: 'to' | 'cc' | 'bcc') {
@@ -395,24 +452,20 @@ function highlightPrev(field: 'to' | 'cc' | 'bcc') {
   }
 }
 
-function completeAddress(field: 'to' | 'cc' | 'bcc') {
-  const query = queries.value[field].trim();
-  if (!query) return;
+function completeAddress(field: RecipientField) {
+  const query = queries.value[field].trim()
+  if (!query) return
 
-  // 1. If we have suggestions and one is highlighted, use it
-  if (suggestions.value[field].length > 0) {
-    const idx = highlightedIndex.value[field];
-    const selected = suggestions.value[field][idx];
-    selectAddress(field, selected);
-    return;
+  // 1. Une suggestion est surlignée : on la prend
+  const selected = suggestions.value[field][highlightedIndex.value[field]]
+  if (selected) {
+    selectAddress(field, selected)
+    return
   }
 
-  // 2. Fallback: Treat the raw input as an address
-  // We create a dummy AddressMatch object for the unknown email
-  selectAddress(field, {
-    name: query,
-    email: query
-  });
+  // 2. Sinon, la saisie elle-même si c'est une adresse
+  const addr = parseAddress(query)
+  if (addr) selectAddress(field, addr)
 }
 
 // État de l'interface

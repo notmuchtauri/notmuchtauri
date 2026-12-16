@@ -85,7 +85,7 @@ const APP_DIR: &str = "notmuchtauri";
 const CONFIG_FILE: &str = "config.json";
 
 /// Writes atomically (temp file + rename), owner-only on Unix: the file holds API keys.
-fn write_private(path: &Path, content: &str) -> Result<(), Box<dyn Error>> {
+pub(crate) fn write_private(path: &Path, content: &str) -> Result<(), Box<dyn Error>> {
     let dir = path.parent().ok_or("Invalid config path")?;
     fs::create_dir_all(dir)?;
     let tmp = path.with_extension("json.tmp");

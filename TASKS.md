@@ -136,10 +136,11 @@ Ce fichier suit l'avancement du développement. Chaque tâche doit être validé
 
 > Ordre conseillé : 17 → 18 → socle IA + 19 → 20 → 21. Les fonctions IA ne s'exécutent que sur clic, jamais automatiquement.
 
-- [ ] **Tâche 17 : Autocomplétion d'adresses fiable** — `feat/address-autocomplete`
-  - Remplacer `notmuch-addrlookup` par `notmuch address` (intégré, classé par fréquence : destinataires de mes envois d'abord, puis expéditeurs).
+- [x] **Tâche 17 : Autocomplétion d'adresses fiable** — `feat/address-autocomplete`
+  - Carnet d'adresses en cache : destinataires de mes envois avec leur fréquence (`notmuch address` sur mes messages envoyés, ~20 s une fois), dans `~/.cache/notmuchtauri/addresses.json` (0600), reconstruit en tâche de fond une fois par jour. Recherche en mémoire, instantanée, sans casse ni accents ; début de mot d'abord, puis fréquence.
+  - Complément par `notmuch-addrlookup` à partir de 3 caractères (personnes qui m'ont écrit). `notmuch address` sur toute la base est écarté : plus d'une minute pour « ma » sur 640 k messages.
   - Suggestions dès 2 caractères ; minuterie par champ (À / Cc / Cci) ; gestion d'erreur (plus d'indicateur bloqué).
-  - Plusieurs adresses par virgule ou collage.
+  - Plusieurs adresses par virgule, point-virgule ou collage ; adresse complète conservée en quittant le champ ; retirer une pastille la retire aussi de l'envoi.
   - Tests Rust avec un faux notmuch.
 - [ ] **Tâche 18 : Répondre aux invitations d'agenda** — `feat/ics-reply`
   - Détecter une invitation reçue (`text/calendar`, `METHOD:REQUEST`) et afficher une carte : titre, date, lieu, organisateur.
