@@ -220,28 +220,41 @@
           <p class="text-xs font-semibold text-gray-500 mb-2 uppercase tracking-wider">Pièces jointes</p>
 
           <div class="flex flex-wrap gap-2">
-            <div v-for="att in message.attachments" :key="att.partId" @click="downloadAttachment(att)"
-              class="group flex items-center space-x-2 px-3 py-2 rounded text-sm cursor-pointer transition-colors"
-              :class="downloadingParts.has(att.partId) ? 'bg-blue-50 text-blue-600' : 'bg-gray-100 hover:bg-gray-200 text-gray-700'"
-              title="Cliquer pour télécharger">
-              <!-- Icône de chargement (Spinner) -->
-              <svg v-if="downloadingParts.has(att.partId)" class="animate-spin w-4 h-4 text-blue-600"
-                xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                <path class="opacity-75" fill="currentColor"
-                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
-                </path>
-              </svg>
-
-              <!-- Icône Trombone ou Téléchargement (Par défaut) -->
-              <svg v-else class="w-4 h-4 text-gray-500 group-hover:text-blue-500 transition-colors" fill="none"
-                stroke="currentColor" viewBox="0 0 24 24">
-                <!-- Forme de téléchargement -->
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                  d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-              </svg>
-
-              <span class="truncate max-w-xs font-medium">{{ att.filename }}</span>
+            <div v-for="att in message.attachments" :key="att.partId" class="flex flex-col">
+              <div class="group flex items-center rounded text-sm transition-colors"
+                :class="downloadingParts.has(att.partId) ? 'bg-blue-50 text-blue-600' : 'bg-gray-100 hover:bg-gray-200 text-gray-700'">
+                <!-- Clic principal : ouvrir avec l'application par défaut -->
+                <button type="button" @click="openAttachment(att)" :disabled="downloadingParts.has(att.partId)"
+                  class="flex items-center space-x-2 pl-3 pr-2 py-2 cursor-pointer"
+                  title="Ouvrir avec l'application par défaut">
+                  <svg v-if="downloadingParts.has(att.partId)" class="animate-spin w-4 h-4 text-blue-600"
+                    xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor"
+                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
+                    </path>
+                  </svg>
+                  <!-- Trombone -->
+                  <svg v-else class="w-4 h-4 text-gray-500 group-hover:text-blue-500 transition-colors" fill="none"
+                    stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                  </svg>
+                  <span class="truncate max-w-xs font-medium">{{ att.filename }}</span>
+                </button>
+                <!-- Action secondaire : enregistrer sous -->
+                <button type="button" @click="downloadAttachment(att)" :disabled="downloadingParts.has(att.partId)"
+                  class="px-2 py-2 border-l border-gray-200 text-gray-400 hover:text-blue-600 cursor-pointer"
+                  title="Enregistrer sous…">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                  </svg>
+                </button>
+              </div>
+              <p v-if="attachmentErrors.get(att.partId)" class="mt-1 max-w-xs text-xs text-red-600">
+                {{ attachmentErrors.get(att.partId) }}
+              </p>
             </div>
           </div>
         </div>
@@ -357,11 +370,32 @@ const toggle = () => {
 const processedHtml = ref(props.message.htmlBody || '')
 
 const downloadingParts = ref<Set<number>>(new Set())
+const attachmentErrors = ref<Map<number, string>>(new Map())
+
+// Ouvre la pièce jointe avec l'application par défaut de l'OS.
+// Le backend refuse les types exécutables : l'erreur est affichée sous la pièce jointe.
+const openAttachment = async (att: AttachmentDto) => {
+  if (downloadingParts.value.has(att.partId)) return
+  attachmentErrors.value.delete(att.partId)
+  downloadingParts.value.add(att.partId)
+  try {
+    await invoke('open_message_part', {
+      messageId: props.message.id,
+      partId: att.partId,
+      filename: att.filename
+    })
+  } catch (error) {
+    attachmentErrors.value.set(att.partId, String(error))
+  } finally {
+    downloadingParts.value.delete(att.partId)
+  }
+}
 
 
 
 const downloadAttachment = async (att: AttachmentDto) => {
   if (downloadingParts.value.has(att.partId)) return // Évite les doubles clics
+  attachmentErrors.value.delete(att.partId)
 
   try {
     // 1. Ouvrir la boîte de dialogue de sauvegarde native
@@ -388,6 +422,7 @@ const downloadAttachment = async (att: AttachmentDto) => {
 
   } catch (error) {
     console.error('Erreur lors du téléchargement :', error)
+    attachmentErrors.value.set(att.partId, String(error))
     // Optionnel: Afficher une notification d'erreur à l'utilisateur
   } finally {
     // 4. Fin du téléchargement (UI)

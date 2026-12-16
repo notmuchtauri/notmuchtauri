@@ -8,6 +8,7 @@ mod msmtp;
 mod notmuch;
 mod idle;
 mod mbsync_config;
+mod attachments;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -122,6 +123,16 @@ fn get_message_part(message_id: &str, part_id: u32) -> Result<String, String> {
     NotMuchWrapper::get_message_part(&message_id, part_id).map_err(|e| e.to_string())
 }
 
+/// Writes the attachment to a private temp dir and opens it with the default app.
+#[tauri::command]
+fn open_message_part(app: tauri::AppHandle, message_id: &str, part_id: u32, filename: &str) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let path = attachments::materialize_part(message_id, part_id, filename)?;
+    app.opener()
+        .open_path(path.to_string_lossy(), None::<&str>)
+        .map_err(|e| format!("Impossible d'ouvrir {}: {}", path.display(), e))
+}
+
 #[tauri::command]
 fn save_message_part(message_id: &str, part_id: u32, output_path: &str) -> Result<(), String> {
     NotMuchWrapper::save_message_part(&message_id, part_id, &output_path).map_err(|e| e.to_string())
@@ -215,6 +226,7 @@ pub fn run() {
             scan_mail_folders,
             get_message_part,
             save_message_part,
+            open_message_part,
             modify_message_tag,
             modify_thread_tag,
             send_email,
