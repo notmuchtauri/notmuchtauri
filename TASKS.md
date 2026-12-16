@@ -153,3 +153,29 @@ Ce fichier suit l'avancement du développement. Chaque tâche doit être validé
   - Sur un fil : tags proposés (application en un clic), tâche RTM et événement ICS pré-remplis dans leurs modales. Chaque suggestion est confirmée.
 - [x] **Tâche 21 : Résumé de la boîte de réception par l'IA** — `feat/ai-inbox-summary`
   - Bouton dans la liste : une ligne par fil non lu (~30 max), triée par priorité (haute / normale / basse) ; clic sur une ligne pour ouvrir le fil.
+
+## Phase 7 : Tri du courrier et confort
+
+> Ordre conseillé : 22 → 23 → 24 (la sourdine s'appuie sur le moteur de règles) ; 25 à 28 sont indépendantes. Toute action de masse (marquer lu, appliquer une règle à l'existant, se désabonner) est confirmée avant exécution.
+
+- [ ] **Tâche 22 : Vue des listes de diffusion** — `feat/mailing-lists-view`
+  - Section « Listes » dans la barre latérale : une entrée par tag `lists/…` avec son nombre de non-lus (un seul appel `notmuch count --batch`), rafraîchie après chaque synchronisation.
+  - Un clic affiche la liste ; « Tout marquer lu » par liste, après confirmation.
+  - Désabonnement via l'en-tête `List-Unsubscribe` : en un clic si la liste le permet (RFC 8058, `List-Unsubscribe-Post`), sinon message de désinscription pré-rempli à vérifier et envoyer soi-même ; toujours après confirmation.
+- [ ] **Tâche 23 : Règles de tri** — `feat/tagging-rules`
+  - Règles « requête notmuch → tags à ajouter / retirer » (ex. `from:x@y` → `+projet -inbox`), éditées dans les paramètres et stockées dans la configuration.
+  - Appliquées automatiquement après chaque synchronisation (après `notmuch new`) aux nouveaux messages ; bouton pour les appliquer à l'existant, avec le nombre de messages concernés avant confirmation.
+- [ ] **Tâche 24 : Mettre un fil en sourdine** — `feat/mute-thread`
+  - Action « Mettre en sourdine » sur un fil (tag `muted`) ; après chaque synchronisation, les nouvelles réponses d'un fil en sourdine quittent la boîte de réception (via le moteur de règles de la tâche 23).
+- [ ] **Tâche 25 : Notifications de bureau** — `feat/notifications`
+  - Après synchronisation, une notification par nouveau message non lu de la boîte de réception (expéditeur, objet ; regroupées au-delà de 3), hors listes de diffusion et fils en sourdine.
+  - Un clic met la fenêtre au premier plan et ouvre le fil ; désactivable dans les paramètres.
+- [ ] **Tâche 26 : Boîte d'envoi** — `feat/outbox`
+  - Si l'envoi msmtp échoue (hors ligne, serveur indisponible), le message est conservé dans `~/.local/share/notmuchtauri/outbox/` (0600) au lieu d'être perdu.
+  - Renvoi automatique toutes les quelques minutes et après chaque synchronisation ; vue « Envoi en attente » pour envoyer tout de suite ou annuler.
+- [ ] **Tâche 27 : Recherche en langage naturel** — `feat/ai-search`
+  - Mode ✨ dans la barre de recherche : « PDF d'Alice le mois dernier » → `from:alice and attachment:pdf and date:1M..`.
+  - La requête générée est affichée et modifiable avant exécution ; rien ne s'exécute sans être vu.
+- [ ] **Tâche 28 : Traduire un message** — `feat/ai-translate`
+  - Bouton « Traduire » sur un message : traduction affichée sous l'original (français par défaut, langue configurable), retour à l'original possible.
+  - Messages longs découpés en morceaux, comme pour le résumé.
