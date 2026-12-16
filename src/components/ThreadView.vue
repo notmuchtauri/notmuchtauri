@@ -15,11 +15,10 @@
       
       <!-- Affichage de la racine du thread -->
       <MessageNode 
-        v-for="(rootMsg, index) in thread.roots" 
+        v-for="rootMsg in thread.roots" 
         :key="rootMsg.id" 
         :message="rootMsg"
         :depth="0"
-        :initially-expanded="threadIndex === 0 && index === 0" 
       />
     </div>
 
@@ -28,7 +27,7 @@
 </template>
 
 <script setup lang="ts">
-import { inject, onMounted, onUnmounted, PropType, ref } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, PropType, provide, ref } from 'vue'
 import MessageNode from './MessageNode.vue'
 // Assurez-vous d'importer vos interfaces ici
 import type { AppConfig, CopilotSelection, MessageDto, ThreadDto } from '../types' 
@@ -41,6 +40,27 @@ const props  =defineProps({
   }
 })
 const config:  ()=>AppConfig = inject(/* key */ 'appConfig')!
+
+// --- Message le plus récent du fil : déplié par défaut (avec les non lus) et amené à l'écran ---
+const latestMessageId = computed(() => {
+  let latest: MessageDto | undefined
+  const walk = (m: MessageDto) => {
+    if (!latest || m.timestamp > latest.timestamp) latest = m
+    m.replies.forEach(walk)
+  }
+  props.threads.forEach(t => t.roots.forEach(walk))
+  return latest?.id ?? null
+})
+provide('latestMessageId', latestMessageId)
+
+onMounted(async () => {
+  await nextTick()
+  const id = latestMessageId.value
+  if (!id || !threadRoot.value) return
+  threadRoot.value
+    .querySelector(`[data-message-id="${CSS.escape(id)}"]`)
+    ?.scrollIntoView({ block: 'start' })
+})
 
 // --- Sélection dans le thread, proposée au copilote comme contexte ---
 // Cliquer dans le champ du copilote déplace la sélection du document : on ne réagit donc

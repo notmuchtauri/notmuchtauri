@@ -1,5 +1,5 @@
 <template>
-  <div class="relative w-full">
+  <div class="relative w-full" :data-message-id="message.id">
 
     <!-- Ligne verticale pour montrer la hiérarchie visuelle (visible à partir du niveau 1) -->
     <div v-if="depth > 0" class="absolute left-[-16px] top-6 bottom-0 w-0.5 bg-gray-200"></div>
@@ -322,7 +322,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, PropType, onMounted, watch, nextTick, inject } from 'vue'
+import { ref, computed, PropType, onMounted, watch, nextTick, inject, type Ref } from 'vue'
 import type { AttachmentDto, MessageDto,AppConfig } from '../types' // Ajustez le chemin
 import { invoke } from '@tauri-apps/api/core'
 import { save } from '@tauri-apps/plugin-dialog' // ou '@tauri-apps/api/dialog' (v1)
@@ -366,7 +366,13 @@ const editAsNew = (message: MessageDto) => {
 }
 
 // État local pour le toggle
-const isExpanded = ref(props.initiallyExpanded || props.message.tags.includes('unread'))
+// Déplié par défaut : le message le plus récent du fil et les non lus.
+const latestMessageId = inject<Ref<string | null>>('latestMessageId', ref(null))
+const isExpanded = ref(
+  props.initiallyExpanded
+  || props.message.id === latestMessageId.value
+  || props.message.tags.includes('unread')
+)
 
 const toggle = () => {
   isExpanded.value = !isExpanded.value
