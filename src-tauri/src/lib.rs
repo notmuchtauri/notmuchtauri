@@ -9,6 +9,7 @@ mod notmuch;
 mod idle;
 mod mbsync_config;
 mod attachments;
+mod address_book;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -179,7 +180,32 @@ fn get_reply_data(
 }
 #[tauri::command]
 async fn lookup_address(query: String, limit: usize) -> Result<Vec<AddressMatch>, String> {
-    NotMuchWrapper::lookup_address_limited(&query, limit).await.map_err(|e| e.to_string())
+    let query = query.trim().to_string();
+    // 1. Cached address book (people the user writes to), instant.
+    let mut matches = address_book::lookup(&query, limit).unwrap_or_default();
+    // 2. Complete with notmuch-addrlookup (also people who only wrote to the user),
+    //    from 3 characters: shorter prefixes take seconds on large mailboxes.
+    if matches.len() < limit && query.chars().count() >= 3 {
+        let extra = NotMuchWrapper::lookup_address_limited(&query, limit)
+            .await
+            .map_err(|e| e.to_string());
+        match extra {
+            Ok(extra) => {
+                for m in extra {
+                    if matches.len() >= limit {
+                        break;
+                    }
+                    if !matches.iter().any(|x| x.email.eq_ignore_ascii_case(&m.email)) {
+                        matches.push(m);
+                    }
+                }
+            }
+            // Without the book, the lookup failure is the only answer we have.
+            Err(e) if matches.is_empty() => return Err(e),
+            Err(e) => eprintln!("notmuch-addrlookup: {e}"),
+        }
+    }
+    Ok(matches)
 }
 
 #[tauri::command]
@@ -228,7 +254,8 @@ pub fn run() {
             tauri::async_runtime::spawn(async {
                 MSMTPWrapper::process_outbox_daemon().await;
             });
-             let app_handle = _app.handle().clone();
+             address_book::start_background_refresh();
+            let app_handle = _app.handle().clone();
             start_imap_idle_daemons(app_handle);
 
             Ok(())
