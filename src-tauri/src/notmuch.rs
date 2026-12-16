@@ -280,12 +280,8 @@ impl NotMuchWrapper {
         }
     }
 
-    pub fn save_message_part(
-        message_id: &str,
-        part_id: u32,
-        output_path: &str,
-    ) -> Result<(), String> {
-        // On extrait le binaire brut de la pièce jointe
+    /// Raw bytes of one MIME part (`notmuch show --format=raw --part=N`).
+    pub fn extract_part_bytes(message_id: &str, part_id: u32) -> Result<Vec<u8>, String> {
         let output = Command::new("notmuch")
             .args([
                 "show",
@@ -297,14 +293,21 @@ impl NotMuchWrapper {
             .map_err(|e| format!("Erreur lors de l'appel à notmuch: {}", e))?;
 
         if output.status.success() {
-            // On écrit directement les octets sur le disque
-            fs::write(output_path, &output.stdout)
-                .map_err(|e| format!("Erreur d'écriture du fichier sur le disque: {}", e))?;
-            Ok(())
+            Ok(output.stdout)
         } else {
             let err = String::from_utf8_lossy(&output.stderr).into_owned();
             Err(format!("Erreur notmuch: {}", err))
         }
+    }
+
+    pub fn save_message_part(
+        message_id: &str,
+        part_id: u32,
+        output_path: &str,
+    ) -> Result<(), String> {
+        let bytes = Self::extract_part_bytes(message_id, part_id)?;
+        fs::write(output_path, bytes)
+            .map_err(|e| format!("Erreur d'écriture du fichier sur le disque: {}", e))
     }
 
     pub fn modify_thread_tag(thread_ids: Vec<&str>, tag: &str, action: &str) -> Result<(), String> {
