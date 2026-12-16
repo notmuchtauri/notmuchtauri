@@ -188,3 +188,24 @@
 - ❌ Régressions non détectées sur le parsing notmuch
 - ❌ Pas de validation de contrat IPC Tauri
 - → Priorité : tests unitaires du parser `notmuch.rs` (parsing MIME + ThreadNode)
+
+---
+
+## ADR-013 : `has_attachments` dérivé du tag notmuch `attachment`
+
+**Statut** : Adopté (T-02)
+
+**Contexte** : `search_messages` renvoyait `has_attachments: false` en dur. `notmuch search --format=json` ne fournit pas d'information sur les pièces jointes, hormis les tags.
+
+**Options évaluées** :
+- A : heuristique `total > 1` — fausse (un thread multi-messages n'implique pas de pièce jointe).
+- B : `notmuch show --format=json` par thread — exact mais un appel CLI par ligne, inacceptable sur 1000 résultats.
+- C : champ `query` de la recherche — ne contient que des identifiants de messages.
+- D : tag `attachment` — ajouté automatiquement par `notmuch new` lors de l'indexation.
+
+**Décision** : Option D. `has_attachments = tags.contains("attachment")`.
+
+**Conséquences** :
+- ✅ Coût nul, exact pour tout message indexé
+- ❌ Dépend du tag automatique : si l'utilisateur le retire manuellement, l'indicateur disparaît
+- ❌ Granularité thread : vrai dès qu'un message du thread a une pièce jointe
