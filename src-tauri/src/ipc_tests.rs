@@ -189,7 +189,7 @@ fn send_ics_email_uses_default_account_as_sender_and_organizer() {
     .unwrap();
 
     let args = fs::read_to_string(out.with_extension("args")).unwrap();
-    assert_eq!(args.trim(), "-t -a w");
+    assert_eq!(args.trim(), "-a w -- cal@example.org");
     let eml = fs::read_to_string(out.with_extension("eml")).unwrap();
     assert!(eml.contains("From: me@example.org"), "{eml}");
     assert!(!eml.contains("votre_email"), "{eml}");

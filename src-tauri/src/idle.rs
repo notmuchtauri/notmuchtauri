@@ -63,6 +63,8 @@ async fn trigger_sync(account_name: &str, app_handle: &AppHandle) {
                 }
                 Err(e) => eprintln!("[IDLE: {}] ⚠️ Règles et notifications ignorées : {}", account_name, e),
             }
+            // The network works again: send what is waiting in the outbox.
+            crate::outbox_daemon::flush(app_handle).await;
             println!("[IDLE: {}] ✅ Synchro terminée. Émission de l'événement Vue.js.", account_name);
             let _ = app_handle.emit("mail-synced", account_name);
         } else {

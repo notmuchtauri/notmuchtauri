@@ -170,7 +170,7 @@ Ce fichier suit l'avancement du développement. Chaque tâche doit être validé
 - [x] **Tâche 25 : Notifications de bureau** — `feat/notifications`
   - Après synchronisation, une notification par nouveau message non lu de la boîte de réception (expéditeur, objet ; regroupées au-delà de 3), hors listes de diffusion et fils en sourdine.
   - Un clic met la fenêtre au premier plan et ouvre le fil ; désactivable dans les paramètres.
-- [ ] **Tâche 26 : Boîte d'envoi** — `feat/outbox`
+- [x] **Tâche 26 : Boîte d'envoi** — `feat/outbox`
   - Si l'envoi msmtp échoue (hors ligne, serveur indisponible), le message est conservé dans `~/.local/share/notmuchtauri/outbox/` (0600) au lieu d'être perdu.
   - Renvoi automatique toutes les quelques minutes et après chaque synchronisation ; vue « Envoi en attente » pour envoyer tout de suite ou annuler.
 - [ ] **Tâche 27 : Recherche en langage naturel** — `feat/ai-search`
