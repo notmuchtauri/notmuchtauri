@@ -1,7 +1,5 @@
 use async_imap::extensions::idle::IdleResponse::*;
 use async_tls::TlsConnector; // <-- IMPORT CRUCIAL
-use std::fs::File;
-use std::io::{BufRead, BufReader};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::process::Command;
@@ -9,74 +7,8 @@ use tokio::time;
 
 use async_std::{net::TcpStream};
 
-#[derive(Debug, Clone)]
-struct ImapAccount {
-    name: String,
-    host: String,
-    user: String,
-    pass_cmd: Option<String>,
-    pass: Option<String>,
-}
-
-// ---------------------------------------------------------
-// PARSING DE LA CONFIGURATION (~/.mbsyncrc)
-// ---------------------------------------------------------
-
-fn parse_mbsyncrc() -> Vec<ImapAccount> {
-    let mut accounts = Vec::new();
-    let home_dir = match dirs::home_dir() {
-        Some(dir) => dir,
-        None => return accounts,
-    };
-    
-    let mbsyncrc_path = home_dir.join(".mbsyncrc");
-    let file = match File::open(&mbsyncrc_path) {
-        Ok(f) => f,
-        Err(_) => return accounts,
-    };
-
-    let reader = BufReader::new(file);
-    let mut current_account: Option<ImapAccount> = None;
-    let mut is_imaps = false;
-
-    for line in reader.lines().map_while(Result::ok) {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') { continue; }
-
-        let parts: Vec<&str> = line.splitn(2, ' ').collect();
-        if parts.len() < 2 { continue; }
-        
-        let key = parts[0];
-        let val = parts[1].trim().trim_matches('"');
-
-        match key {
-            "IMAPAccount" => {
-                if let Some(acc) = current_account.take() {
-                    if is_imaps { accounts.push(acc); }
-                }
-                current_account = Some(ImapAccount {
-                    name: val.to_string(),
-                    host: String::new(),
-                    user: String::new(),
-                    pass_cmd: None,
-                    pass: None,
-                });
-                is_imaps = false;
-            }
-            "Host" => if let Some(ref mut acc) = current_account { acc.host = val.to_string(); },
-            "User" => if let Some(ref mut acc) = current_account { acc.user = val.to_string(); },
-            "PassCmd" => if let Some(ref mut acc) = current_account { acc.pass_cmd = Some(val.to_string()); },
-            "Pass" => if let Some(ref mut acc) = current_account { acc.pass = Some(val.to_string()); },
-            "SSLType" => if val == "IMAPS" { is_imaps = true; },
-            _ => {}
-        }
-    }
-
-    if let Some(acc) = current_account {
-        if is_imaps { accounts.push(acc); }
-    }
-    accounts
-}
+use crate::config::ConfigManager;
+use crate::mbsync_config::{self, ImapAccount};
 
 // ---------------------------------------------------------
 // FONCTIONS ASYNCHRONES (MOT DE PASSE ET SYNCHRO)
@@ -282,7 +214,10 @@ async fn start_idle_worker(account: ImapAccount, app_handle: AppHandle) {
 // ---------------------------------------------------------
 
 pub fn start_imap_idle_daemons(app_handle: AppHandle) {
-    let accounts = parse_mbsyncrc();
+    // Same .mbsyncrc as the settings (honours a custom `mbsyncrc_path`).
+    let custom_path = ConfigManager::load().ok().and_then(|c| c.mbsyncrc_path);
+    let path = ConfigManager::resolve_config_path(&custom_path, ".mbsyncrc");
+    let accounts = mbsync_config::load(path.as_deref()).imap_accounts;
     println!("[IDLE-MANAGER] Lancement des tâches Tokio pour {} comptes.", accounts.len());
 
     for account in accounts {
