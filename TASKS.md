@@ -176,6 +176,6 @@ Ce fichier suit l'avancement du développement. Chaque tâche doit être validé
 - [x] **Tâche 27 : Recherche en langage naturel** — `feat/ai-search`
   - Mode ✨ dans la barre de recherche : « PDF d'Alice le mois dernier » → `from:alice and attachment:pdf and date:1M..`.
   - La requête générée est affichée et modifiable avant exécution ; rien ne s'exécute sans être vu.
-- [ ] **Tâche 28 : Traduire un message** — `feat/ai-translate`
+- [x] **Tâche 28 : Traduire un message** — `feat/ai-translate`
   - Bouton « Traduire » sur un message : traduction affichée sous l'original (français par défaut, langue configurable), retour à l'original possible.
   - Messages longs découpés en morceaux, comme pour le résumé.

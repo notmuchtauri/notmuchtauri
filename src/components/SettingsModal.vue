@@ -94,6 +94,11 @@
                   <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1">Clé API (Bearer)</label>
                   <input v-model="localConfig.llm.api_key" type="password" placeholder="sk-..." class="form-input" />
                 </div>
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1">Langue de traduction</label>
+                  <input v-model="localConfig.translate_language" type="text" placeholder="français" maxlength="40"
+                    class="form-input" data-setting-translate-language />
+                </div>
               </div>
             </section>
 
@@ -355,6 +360,7 @@ const saveConfig = async () => {
 
       rules: ruleDrafts.value.filter(d => !isBlank(d)).map(toRule),
       notifications: notificationsEnabled.value,
+      translate_language: localConfig.value.translate_language?.trim() || undefined,
     };
 
     // Appel à la commande backend Rust

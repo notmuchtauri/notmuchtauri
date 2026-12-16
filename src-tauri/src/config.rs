@@ -47,6 +47,9 @@ pub struct AppConfig {
     /// Desktop notifications for new mail (on when absent).
     #[serde(default)]
     pub notifications: Option<bool>,
+    /// Language messages are translated into (French when absent).
+    #[serde(default)]
+    pub translate_language: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -85,6 +88,7 @@ impl Default for AppConfig {
             shortcuts:None,
             rules: None,
             notifications: None,
+            translate_language: None,
         }
     }
 }

@@ -185,6 +185,15 @@
                 Éditer comme nouveau 
               </button>
 
+              <!-- Traduire avec l'IA (si un modèle est configuré) -->
+              <button v-if="hasLlm" @click="toggleTranslation" :disabled="translating" data-translate
+                class="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-violet-700 bg-violet-50 hover:bg-violet-100 dark:bg-violet-900/30 dark:text-violet-300 rounded-md transition-colors border border-violet-200 dark:border-violet-800 disabled:opacity-60">
+                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" />
+                </svg>
+                {{ translating ? 'Traduction…' : translation ? "Masquer la traduction" : 'Traduire' }}
+              </button>
+
               <!-- Transformer en tâche (Icône Check-list) -->
               <button v-if="config().rmtmmail && config().rmtmmail !==''" @click="convertToTask(message)"
                 class="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-gray-600 bg-white hover:bg-gray-100 dark:text-zinc-400 dark:bg-zinc-800 dark:hover:bg-zinc-700 rounded-md transition-colors border border-gray-300 dark:border-zinc-700">
@@ -215,6 +224,27 @@
         <pre v-else-if="message.textBody"
           class="whitespace-pre-wrap font-sans text-sm text-gray-800">{{ message.textBody }}</pre>
         <div v-else class="italic text-gray-400 text-sm">Ce message est vide.</div>
+
+        <!-- Traduction, sous l'original -->
+        <div v-if="translating || translation || translationError" data-translation
+          class="mt-4 p-3 rounded-lg border border-violet-200 bg-violet-50/50 dark:bg-zinc-900 text-sm">
+          <div class="flex items-center justify-between mb-2 text-xs text-violet-700 dark:text-violet-300">
+            <span class="font-semibold uppercase tracking-wider">
+              Traduction<template v-if="translation"> ({{ translation.language }})</template>
+            </span>
+            <span v-if="translating && progress.total > 1">{{ progress.done }} / {{ progress.total }} morceaux</span>
+            <button v-else-if="translation" type="button" class="hover:underline" @click="hideTranslation">Revenir à l'original</button>
+          </div>
+          <p v-if="translationError" class="text-red-600">
+            {{ translationError }}
+            <button type="button" class="ml-2 underline" @click="translate">Réessayer</button>
+          </p>
+          <p v-else-if="translating" class="text-gray-500 italic">Traduction en cours…</p>
+          <template v-else-if="translation">
+            <pre class="whitespace-pre-wrap font-sans text-gray-800 dark:text-zinc-200">{{ translation.text }}</pre>
+            <p v-if="translation.truncated" class="mt-2 text-xs text-amber-700">Message très long : seul le début a été traduit.</p>
+          </template>
+        </div>
 
         <!-- Pièces jointes (si présentes) -->
         <!-- Pièces jointes (si présentes) -->
@@ -326,7 +356,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, PropType, onMounted, watch, nextTick, inject, type Ref } from 'vue'
+import { ref, computed, PropType, onMounted, onUnmounted, watch, nextTick, inject, type Ref } from 'vue'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type { AttachmentDto, MessageDto,AppConfig } from '../types' // Ajustez le chemin
 import { invoke } from '@tauri-apps/api/core'
 import { save } from '@tauri-apps/plugin-dialog' // ou '@tauri-apps/api/dialog' (v1)
@@ -396,6 +427,43 @@ const showQuickReplies = computed(() => {
 const toggle = () => {
   isExpanded.value = !isExpanded.value
 }
+
+// --- Traduction (IA, à la demande) ---
+const hasLlm = computed(() => !!config()?.llm?.api_url && !!config()?.llm?.model)
+const translation = ref<{ text: string; language: string; truncated: boolean } | null>(null)
+const translating = ref(false)
+const translationError = ref('')
+const progress = ref({ done: 0, total: 0 })
+let unlistenProgress: UnlistenFn | null = null
+
+const hideTranslation = () => {
+  translation.value = null
+  translationError.value = ''
+}
+
+const translate = async () => {
+  const body = props.message.htmlBody || props.message.textBody || ''
+  translating.value = true
+  translationError.value = ''
+  progress.value = { done: 0, total: 0 }
+  unlistenProgress ??= await listen<{ messageId: string; done: number; total: number }>('translation-progress', e => {
+    if (e.payload.messageId === props.message.id) progress.value = { done: e.payload.done, total: e.payload.total }
+  })
+  try {
+    translation.value = await invoke('translate_message', {
+      messageId: props.message.id,
+      body,
+      isHtml: !!props.message.htmlBody,
+    })
+  } catch (e) {
+    translationError.value = `Traduction impossible : ${e}`
+  } finally {
+    translating.value = false
+  }
+}
+
+const toggleTranslation = () => (translation.value ? hideTranslation() : translate())
+onUnmounted(() => unlistenProgress?.())
 
 // --- NOUVEAU : HTML asynchrone ---
 // On crée une ref qui contient le HTML de base, et qu'on va modifier

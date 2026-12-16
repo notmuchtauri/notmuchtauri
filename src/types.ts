@@ -61,6 +61,7 @@ export interface AppConfig {
   shortcuts: ShortcutConfig[];
   rules?: TagRule[];
   notifications?: boolean;
+  translate_language?: string | null;
 }
 
   export interface SearchResult {
