@@ -88,6 +88,8 @@ fn search_messages(
         .into_iter()
         .map(|elem| {
             let is_read = !elem.tags.iter().any(|t| t == "unread");
+            // notmuch adds the `attachment` tag automatically at indexing time.
+            let has_attachments = elem.tags.iter().any(|t| t == "attachment");
             Message {
             id: elem.thread,
             subject: elem.subject,
@@ -97,7 +99,7 @@ fn search_messages(
             body: "".to_string(),
             tags: elem.tags,
             is_read,
-            has_attachments: false,
+            has_attachments,
             }
         })
         .collect();
