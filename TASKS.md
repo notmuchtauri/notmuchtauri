@@ -58,69 +58,69 @@ Ce fichier suit l'avancement du développement. Chaque tâche doit être validé
 
 ## Phase 5 : Dette Technique & Sécurité
 
-> Branche de référence pour chaque tâche indiquée. Créer la branche depuis `develop`.
+> Branche de référence pour chaque tâche indiquée. Créer la branche depuis `main`.
 
 ### Priorité haute
 
-- [ ] **T-01 : Calculer `is_read` depuis le tag `unread`** — `fix/is-read-flag`
+- [x] **T-01 : Calculer `is_read` depuis le tag `unread`** — `fix/is-read-flag` (#6)
   - Dans `lib.rs` > `search_messages` : remplacer `is_read: false` par `is_read: !elem.tags.contains(&"unread".to_string())`.
   - Mettre à jour `types.ts` si nécessaire.
   - Tester sur des messages avec et sans le tag `unread`.
 
-- [ ] **T-02 : Calculer `has_attachments`** — `fix/has-attachments-flag`
+- [x] **T-02 : Calculer `has_attachments`** — `fix/has-attachments-flag` (#7)
   - Évaluer l'option la moins coûteuse :
     - Option A : heuristique — `total > 1` (threads multi-messages).
     - Option B : appel `notmuch show --format=json` léger par thread (coûteux sur grande liste).
     - Option C : exploiter le champ `query` de `MessagElement` si disponible.
   - Implémenter l'option retenue, documenter le choix dans `docs/decisions/decisions.md` (ADR-013).
 
-- [ ] **T-03 : Activer une CSP stricte** — `fix/security-csp`
+- [x] **T-03 : Activer une CSP stricte** — `fix/security-csp` (#8)
   - Dans `src-tauri/tauri.conf.json`, remplacer `"csp": null` par une politique restrictive.
   - Politique de départ : `"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;"`.
   - Vérifier que les images `cid:` (data URI) et les styles Tailwind restent fonctionnels.
   - Ajuster selon les erreurs CSP remontées en console.
 
-- [ ] **T-04 : Supprimer la commande `greet` de la production** — `fix/remove-greet-command`
+- [x] **T-04 : Supprimer la commande `greet` de la production** — `fix/remove-greet-command` (#9)
   - Supprimer la fonction `greet()` dans `lib.rs`.
   - Supprimer `greet` du `invoke_handler!`.
   - Vérifier qu'aucun appel frontend ne référence `greet`.
 
 ### Priorité moyenne
 
-- [ ] **T-05 : Factoriser le parsing `.mbsyncrc`** — `fix/dedup-mbsyncrc-parser`
+- [x] **T-05 : Factoriser le parsing `.mbsyncrc`** — `fix/dedup-mbsyncrc-parser` (#10)
   - Créer un module `mbsync_config.rs` avec une fonction `parse_mbsyncrc() -> Vec<ImapAccount>`.
   - Remplacer les deux implémentations dans `idle.rs` et `config.rs` par des appels à ce module.
   - Exporter uniquement ce qui est nécessaire.
 
-- [ ] **T-06 : Supprimer l'email hardcodé `barais@irisa.fr`** — `fix/remove-hardcoded-email`
+- [x] **T-06 : Supprimer l'email hardcodé `barais@irisa.fr`** — `fix/remove-hardcoded-email` (#11)
   - Dans `config.rs` > `impl Default for AppConfig` : remplacer `calendaremail: Some("barais@irisa.fr".to_string())` par `calendaremail: None`.
   - Mettre à jour la logique frontend pour gérer le cas `None` (champ vide dans les settings).
 
-- [ ] **T-07 : Nettoyer `notmuch_ext.rs`** — `fix/cleanup-notmuch-ext`
+- [x] **T-07 : Nettoyer `notmuch_ext.rs`** — `fix/cleanup-notmuch-ext` (#12)
   - Évaluer si `get_thread_messages` mérite d'être intégré dans `notmuch.rs` ou supprimé.
   - Si supprimé : retirer le fichier et son référence dans `lib.rs`.
   - Si intégré : corriger les appels (`Self::search` a changé de signature), exposer en commande Tauri si utile.
 
-- [ ] **T-08 : Supprimer Quill, conserver TipTap uniquement** — `fix/editor-cleanup`
+- [x] **T-08 : Supprimer Quill, conserver TipTap uniquement** — `fix/editor-cleanup` (#13)
   - Vérifier qu'aucun composant Vue n'importe `@vueup/vue-quill`.
   - Supprimer `@vueup/vue-quill` de `package.json`.
   - Relancer `npm install` pour mettre à jour `package-lock.json`.
 
 ### Priorité basse
 
-- [ ] **T-09 : Corriger les fautes de frappe dans les noms de structs** — `fix/typos-struct-names`
+- [x] **T-09 : Corriger les fautes de frappe dans les noms de structs** — `fix/typos-struct-names` (#16)
   - `MessagElement` → `MessageElement` (dans `notmuch.rs`, `lib.rs`, `types.ts`)
   - `ShortcuConfig` → `ShortcutConfig` (dans `config.rs`, `types.ts`, `lib.rs`)
   - Migration en deux étapes : d'abord Rust (sans casser le frontend), puis TypeScript.
   - ⚠️ Breaking change sur l'API Tauri si les noms sérialisés changent — vérifier que `serde` utilise `rename_all` et non des noms explicites.
 
-- [ ] **T-10 : Ajouter des tests unitaires Rust** — `feat/rust-unit-tests`
+- [x] **T-10 : Ajouter des tests unitaires Rust** — `feat/rust-unit-tests` (#17)
   - Priorité sur `notmuch.rs` : tester `parse_to_dtos()` avec des fixtures JSON.
   - Tester `FolderScanner::is_maildir()`.
   - Tester `ConfigManager::load()` / `save()` sur un fichier temporaire.
   - Framework : tests inline Rust (`#[cfg(test)]`).
 
-- [ ] **T-11 : Ajouter des tests d'intégration Tauri** — `feat/integration-tests`
+- [x] **T-11 : Ajouter des tests d'intégration Tauri** — `feat/integration-tests` (#18)
   - Utiliser `tauri::test` (disponible en Tauri v2).
   - Tester le contrat IPC : `get_config`, `save_config`, `search_messages` (avec un notmuch mock).
   - Documenter la stratégie de mock des binaires CLI.
