@@ -39,17 +39,17 @@ Ce fichier suit l'avancement du développement. Chaque tâche doit être validé
 - [x] **Tâche 9 : Implémenter l'analyse et la suggestion de réponse**
   - Analyse du contexte d'un mail.
   - Génération de brouillons de réponse intelligents.
-  - [ ] Insertion d'une zone sélectionnée à la fois pour le contexte et la réponse
+  - [x] Insertion d'une zone sélectionnée à la fois pour le contexte et la réponse (#25)
 
 ## Phase 4 : Polissage et UX (La "Finition")
 - [x] **Tâche 10 : Gestion des pièces jointes**
-  - [ ] Ouverture des fichiers via l'OS.
-  - [ ] Inline PDF avec pdfjs dans une modal
-- [ ] **Tâche 11 : Polissage UX et optimisations**
-  - [ ] Raccourcis clavier.
-  - [ ] Suppression de plusieurs threads sélectionnés
-  - [ ] Spam de plusieurs threads sélectionnés
-  - [ ] Expand du dossier par défaut sélectionné
+  - [x] Ouverture des fichiers via l'OS. (#22)
+  - [x] Inline PDF avec pdfjs dans une modal (#23)
+- [x] **Tâche 11 : Polissage UX et optimisations**
+  - [x] Raccourcis clavier. (#26)
+  - [x] Suppression de plusieurs threads sélectionnés (déjà en place : Ctrl/Maj+clic puis bouton Supprimer)
+  - [x] Spam de plusieurs threads sélectionnés (déjà en place : Ctrl/Maj+clic puis bouton Spam)
+  - [x] Expand du dossier par défaut sélectionné (#21)
   - [x] Design final.
 - [x] **Tâche 12 : Transformer en ICS un message**
 - [x] **Tâche 13 : Transformer en tâche un message** https://www.rememberthemilk.com/services/email/
