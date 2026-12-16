@@ -13,7 +13,6 @@ pub struct AddressMatch {
 }
 
 /// Representation of a single result from `notmuch show --format=json`.
-
 pub type NotmuchOutputShow = Vec<Vec<ThreadNode>>;
 
 // --- 1. Les DTOs pour le Frontend (Tauri -> Vue/TS) ---
@@ -175,10 +174,6 @@ pub struct SearchResultInternal {
 pub struct NotMuchWrapper;
 
 impl NotMuchWrapper {
-    pub fn check_installation() -> bool {
-        Command::new("notmuch").arg("--version").output().is_ok()
-    }
-
     /// Returns the total number of messages matching a query using `notmuch count`
     pub fn count_messages(query: &str) -> Result<usize, Box<dyn Error>> {
         let output = Command::new("notmuch").arg("count").arg(query).output()?;
@@ -221,7 +216,6 @@ impl NotMuchWrapper {
         }
 
         cmd.arg(query);
-        //        println!("Executing command: {:?}", query);
 
         let output: std::process::Output = cmd.output()?;
 
@@ -239,14 +233,14 @@ impl NotMuchWrapper {
         }
 
         let messages: Messages = serde_json::from_str(&stdout)?;
-        let total = total;
-        return Ok(SearchResultInternal {
-            messages: messages,
-            total: total,
-        });
+        Ok(SearchResultInternal { messages, total })
     }
 
     pub fn get_thread_details(thread_id: &str, showexcluded:bool) -> Result<Vec<ThreadDto>, Box<dyn Error>> {
+        // notmuch thread ids are hexadecimal: nothing else may enter the query.
+        if thread_id.is_empty() || !thread_id.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return Err(format!("Identifiant de fil invalide : {thread_id}").into());
+        }
         let mut cmd = Command::new("notmuch");
 
         cmd.arg("show").arg("--format=json");
@@ -257,12 +251,13 @@ impl NotMuchWrapper {
             .arg("--include-html")
             .arg(format!("thread:{}", thread_id));
 
-        println!("Executing command: {:?}", thread_id);
-        let output: Result<std::process::Output, std::io::Error> = cmd.output();
-        if output.is_err() {
-            return Err("notmuch show failed to fetch thread".into());
+        let out = cmd
+            .output()
+            .map_err(|e| format!("Impossible de lancer notmuch show : {e}"))?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            return Err(format!("notmuch show a échoué : {}", stderr.trim()).into());
         }
-        let out = output.unwrap();
 
         let stdout = String::from_utf8_lossy(&out.stdout);
         parse_to_dtos(&stdout)
@@ -436,7 +431,7 @@ impl NotMuchWrapper {
 
         // notmuch reply default sort les headers puis un saut de ligne vide puis le body.
         // On extrait juste le body (après la première double ligne vide).
-        let body = full_text.splitn(2, "\n\n").nth(1).unwrap_or("").to_string();
+        let body = full_text.split_once("\n\n").map(|x| x.1).unwrap_or("").to_string();
         let mut bodyhtml: String = String::from("");
         if messagehtml.id != "-1" {
             bodyhtml = prepare_reply_body(&messagehtml); // Simple wrapping, tu peux améliorer ça pour du HTML plus joli
@@ -449,36 +444,6 @@ impl NotMuchWrapper {
             body,
             bodyhtml,
         })
-    }
-
-    pub fn lookup_address(query: &str) -> Result<Vec<AddressMatch>, Box<dyn Error>> {
-        // notmuch-addrlookup doesn't always have a --format=json,
-        // so we execute it and parse the lines.
-        let output = Command::new("notmuch-addrlookup").arg(query).output()?;
-
-        if !output.status.success() {
-            return Ok(vec![]); // Return empty if no matches or error
-        }
-
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let mut matches = Vec::new();
-
-        for line in stdout.lines() {
-            // notmuch-addrlookup typically returns "Name <email>" or just "email"
-            // We can use a regex or simple splitting to clean this up
-            let parts: Vec<&str> = line.splitn(2, " <").collect();
-            if parts.len() == 2 {
-                let name = parts[0].to_string();
-                let email = parts[1].trim_end_matches('>').to_string();
-                matches.push(AddressMatch { name, email });
-            } else {
-                matches.push(AddressMatch {
-                    name: line.to_string(),
-                    email: line.to_string(),
-                });
-            }
-        }
-        Ok(matches)
     }
 
     pub async fn lookup_address_limited(
@@ -828,52 +793,6 @@ fn render_text(pieces: &[Piece]) -> Option<String> {
     Some(out)
 }
 
-/// Parcours récursif de l'arbre des messages
-fn process_node(node: &ThreadNode, depth: usize) {
-    let indent = "  ".repeat(depth);
-    let message = &node.0; // Le { message }
-    let replies = &node.1; // Le tableau des réponses [ ... ]
-
-    let subject = message.headers.subject.as_deref().unwrap_or("Sans objet");
-    let from = message.headers.from.as_deref().unwrap_or("Inconnu");
-
-    println!("{}-> {} (De : {})", indent, subject, from);
-
-    // Si on a des parts (body), on les analyse
-    if let Some(body_parts) = &message.body {
-        let extracted_texts = find_text_parts(body_parts);
-        for text in extracted_texts {
-            println!("{}  [+] Part trouvé : {}", indent, text["content-type"]);
-            // Vous avez accès au contenu via text["content"]
-        }
-    }
-
-    // Appel récursif pour parcourir les enfants du thread
-    for reply in replies {
-        process_node(reply, depth + 1);
-    }
-}
-
-/// Cherche récursivement dans les `parts` du corps du message
-pub fn find_text_parts(parts: &[Value]) -> Vec<&Value> {
-    let mut found = Vec::new();
-
-    for part in parts {
-        if let Some(content_type) = part.get("content-type").and_then(|v| v.as_str()) {
-            if content_type == "text/plain" || content_type == "text/html" {
-                found.push(part);
-            }
-        }
-
-        // Si ce part contient d'autres sous-parts (ex: multipart/alternative)
-        if let Some(sub_parts) = part.get("content").and_then(|v| v.as_array()) {
-            found.extend(find_text_parts(sub_parts));
-        }
-    }
-
-    found
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -950,17 +869,6 @@ mod tests {
     fn rejects_invalid_json() {
         let err = parse_to_dtos("{not json").unwrap_err().to_string();
         assert!(err.contains("Erreur parsing JSON notmuch"), "{err}");
-    }
-
-    #[test]
-    fn find_text_parts_recurses_into_multiparts() {
-        let threads: NotmuchOutputShow = serde_json::from_str(SHOW_THREAD).unwrap();
-        let body = threads[0][0].0.body.as_ref().unwrap();
-        let types: Vec<_> = find_text_parts(body)
-            .iter()
-            .map(|p| p["id"].as_u64().unwrap())
-            .collect();
-        assert_eq!(types, vec![4, 5, 8]);
     }
 
     #[test]

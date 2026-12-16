@@ -203,8 +203,8 @@ pub fn extract_json(answer: &str) -> Result<serde_json::Value, String> {
         return Ok(v);
     }
     // First '{' or '[' to the matching last '}' or ']'.
-    let start = text.find(|c| c == '{' || c == '[');
-    let end = text.rfind(|c| c == '}' || c == ']');
+    let start = text.find(['{', '[']);
+    let end = text.rfind(['}', ']']);
     if let (Some(start), Some(end)) = (start, end) {
         if start < end {
             if let Ok(v) = serde_json::from_str(&text[start..=end]) {
@@ -642,7 +642,7 @@ pub fn parse_natural_search(answer: &serde_json::Value) -> Result<NaturalSearch,
     if query.chars().count() > 500 || query.chars().any(char::is_control) {
         return Err("La requête proposée par l'IA est invalide.".into());
     }
-    if query.matches('"').count() % 2 != 0 {
+    if !query.matches('"').count().is_multiple_of(2) {
         return Err(format!("Guillemets non fermés dans la requête proposée : {query}"));
     }
     let mut depth = 0i32;
@@ -727,7 +727,7 @@ fn tidy_lines(text: &str) -> String {
     let mut lines: Vec<String> = Vec::new();
     for line in text.lines() {
         let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
-        if line.is_empty() && lines.last().map_or(true, |l| l.is_empty()) {
+        if line.is_empty() && lines.last().is_none_or(|l| l.is_empty()) {
             continue;
         }
         lines.push(line);

@@ -46,7 +46,7 @@ pub(crate) fn own_addresses() -> Vec<String> {
         .filter(|o| o.status.success())
         .flat_map(|o| {
             String::from_utf8_lossy(&o.stdout)
-                .split(|c| c == '\n' || c == ';')
+                .split(['\n', ';'])
                 .map(|s| s.trim().to_lowercase())
                 .filter(|s| !s.is_empty())
                 .collect::<Vec<_>>()
@@ -83,7 +83,7 @@ pub fn build() -> Result<Vec<Entry>, Box<dyn Error>> {
         .filter(|a| a.address.contains('@') && !own.contains(&a.address.to_lowercase()))
         .map(|a| Entry { name: a.name.trim().trim_matches('"').to_string(), email: a.address, count: a.count })
         .collect();
-    entries.sort_by(|a, b| b.count.cmp(&a.count));
+    entries.sort_by_key(|e| std::cmp::Reverse(e.count));
     Ok(entries)
 }
 
@@ -103,7 +103,7 @@ fn save_cache(entries: &[Entry]) -> Result<(), Box<dyn Error>> {
 pub fn refresh_if_stale() {
     let fresh = match load_cache() {
         Some((entries, modified)) => {
-            *book().write().unwrap() = Some(entries);
+            *book().write().unwrap_or_else(|e| e.into_inner()) = Some(entries);
             modified.elapsed().map(|age| age < MAX_AGE).unwrap_or(false)
         }
         None => false,
@@ -116,7 +116,7 @@ pub fn refresh_if_stale() {
             if let Err(e) = save_cache(&entries) {
                 eprintln!("address book: cannot write cache: {e}");
             }
-            *book().write().unwrap() = Some(entries);
+            *book().write().unwrap_or_else(|e| e.into_inner()) = Some(entries);
         }
         Err(e) => eprintln!("address book: cannot build: {e}"),
     }
@@ -178,7 +178,7 @@ pub fn search(entries: &[Entry], query: &str, limit: usize) -> Vec<AddressMatch>
 
 /// Searches the in-memory book; `None` until it has been loaded or built.
 pub fn lookup(query: &str, limit: usize) -> Option<Vec<AddressMatch>> {
-    book().read().unwrap().as_ref().map(|entries| search(entries, query, limit))
+    book().read().unwrap_or_else(|e| e.into_inner()).as_ref().map(|entries| search(entries, query, limit))
 }
 
 #[cfg(test)]

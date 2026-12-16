@@ -728,7 +728,6 @@ async function scrollToSelectedMessage() {
 
       <!-- Folder Tree Section (NOW AT THE BOTTOM) -->
       <div class="flex-1 overflow-hidden flex flex-col">
-        <!-- <ComposeEmailModal/>-->
 
         <div class="flex gap-2">
           <button @click="openTabsNew"

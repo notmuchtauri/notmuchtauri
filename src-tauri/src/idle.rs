@@ -143,7 +143,6 @@ async fn start_idle_worker(account: ImapAccount, app_handle: AppHandle) {
 
         // 2. Négociation TLS par-dessus le tunnel TCP
         println!("[IDLE: {}] 🔒 Négociation de la couche TLS...", acc_name);
-//        let tls = async_native_tls::TlsConnector::new();
         let tls  = TlsConnector::default();
         let tls_stream = match tls.connect(&account.host, tcp_stream).await {
             Ok(s) => s,

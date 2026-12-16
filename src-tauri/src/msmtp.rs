@@ -34,10 +34,6 @@ pub struct EmailPayload {
 pub struct MSMTPWrapper;
 
 impl MSMTPWrapper {
-    pub fn check_installation() -> bool {
-        Command::new("msmtp").arg("--version").output().is_ok()
-    }
-
     /// Builds the message and sends it, or queues it in the outbox when msmtp
     /// cannot reach the server.
     pub async fn send_email(payload: EmailPayload) -> Result<crate::outbox::Delivery, String> {
@@ -45,7 +41,7 @@ impl MSMTPWrapper {
         let subject = payload.subject.clone();
         let mut builder = Message::builder().subject(payload.subject);
 
-        if payload.from != "" {
+        if !payload.from.is_empty() {
             builder = builder.from(
                 payload
                     .from
@@ -138,6 +134,9 @@ impl MSMTPWrapper {
 
     /// iTIP reply to an invitation: multipart/alternative with a short text and an
     /// inline `text/calendar; method=REPLY` part (what Zimbra and Outlook send).
+    // Every argument is a distinct part of the reply (headers, texts, account):
+    // a struct would only rename them.
+    #[allow(clippy::too_many_arguments)]
     pub fn send_ics_reply(
         from: &str,
         to: &str,

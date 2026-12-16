@@ -21,13 +21,6 @@
 
           <div class="flex flex-col truncate">
             <!-- Ligne 1 : Nom + Badges -->
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="font-semibold text-gray-800 text-sm truncate">
-                {{ extractName(message.from) }}
-              </span>
-
-              <!-- Badges dynamiques des tags Notmuch -->
-              <!-- Ligne 1 : Nom + Badges -->
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="font-semibold text-gray-800 text-sm truncate">
                   {{ extractName(message.from) }}
@@ -104,8 +97,6 @@
                 </div>
               </div>
 
-            </div>
-
             <!-- Ligne 2 : Aperçu du texte -->
             <span v-if="!isExpanded" class="text-xs text-gray-500 truncate mt-0.5">
               {{ snippet }}
@@ -123,12 +114,6 @@
       </div>
       <!-- Corps du message (Affiché si isExpanded est true) -->
       <div v-show="isExpanded" class="p-4 bg-white">
-        <!-- En-têtes secondaires -->
-        <!--     <div class="mb-4 text-sm text-gray-600 space-y-1 bg-gray-50 p-3 rounded">
-          <div><span class="font-semibold text-gray-700">De :</span> {{ message.from }}</div>
-          <div><span class="font-semibold text-gray-700">À :</span> {{ message.to }}</div>
-          <div v-if="message.cc"><span class="font-semibold text-gray-700">Cc :</span> {{ message.cc }}</div>
-        </div>-->
         <div class="mb-4 bg-gray-50 dark:bg-zinc-800/50 p-4 rounded-lg border border-gray-200 dark:border-zinc-800">
           <!-- Header with Actions -->
           <div class="flex justify-between items-start mb-4">
@@ -216,7 +201,6 @@
         </div>
 
         <!-- Contenu (HTML prioritaire, sinon Texte) -->
-        <!--<div v-if="message.htmlBody" class="email-body prose max-w-none text-sm" v-html="message.htmlBody"></div>-->
         <InvitationCard v-if="message.invitation" :invitation="message.invitation" :message-id="message.id"
           :tags="message.tags" @answered="onInvitationAnswered" />
         <div v-if="processedHtml" class="email-body prose max-w-none text-sm" v-html="processedHtml"></div>
@@ -532,9 +516,6 @@ const downloadAttachment = async (att: AttachmentDto) => {
       outputPath: filePath
     })
 
-    // Optionnel: Ajouter une notification de succès ici
-    console.log('Fichier enregistré avec succès sous:', filePath)
-
   } catch (error) {
     console.error('Erreur lors du téléchargement :', error)
     attachmentErrors.value.set(att.partId, String(error))
@@ -810,8 +791,6 @@ const convertToTask = (message: MessageDto) => {
 
 const onTaskCreated = () => {
   
-  console.log("Tâche RTM créée avec succès !")
-  // Optionnel : afficher une notification toast ici
 }
 
 const isEventModalOpen = ref(false)

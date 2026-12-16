@@ -112,7 +112,7 @@ mod tests {
     fn materialize_writes_part_in_private_cache_dir() {
         use std::os::unix::fs::PermissionsExt;
         let mut env = isolated_home("attachments");
-        env.set_var("TMPDIR", &env.dir.clone());
+        env.set_var("TMPDIR", env.dir.clone());
         let bin = env.dir.join("bin");
         fs::create_dir_all(&bin).unwrap();
         let exe = bin.join("notmuch");

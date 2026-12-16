@@ -26,6 +26,8 @@ jobs:
 
       - name: install Rust stable
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: cache Rust build
         uses: Swatinem/rust-cache@v2
@@ -46,6 +48,11 @@ jobs:
       # The Rust crate embeds ../dist at compile time.
       - name: build frontend
         run: npm run build
+
+      # Any compiler or clippy warning fails the build.
+      - name: Rust lints (clippy)
+        working-directory: src-tauri
+        run: cargo clippy --lib --tests --locked -- -D warnings
 
       - name: Rust tests
         working-directory: src-tauri
