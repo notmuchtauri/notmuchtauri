@@ -188,8 +188,9 @@ const submitIcs = async () => {
 
   // Déterminer la liste finale des adresses
   let recipients: string[] = []
-  if (form.value.recipientMode === 'config' && config()?.calendaremail) {
-    recipients = [config().calendaremail]
+  const calendarEmail = config()?.calendaremail
+  if (form.value.recipientMode === 'config' && calendarEmail) {
+    recipients = [calendarEmail]
   } else {
     // Si on répond à tous, on filtre notre propre adresse si nécessaire
     recipients = getAllRecipients()
