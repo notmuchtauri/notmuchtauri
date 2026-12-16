@@ -5,12 +5,14 @@ use std::sync::{Mutex, MutexGuard};
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
-/// Points `HOME` and `XDG_CONFIG_HOME` at a fresh temporary directory for the
-/// lifetime of the guard, so tests never read or write the user's real files.
+/// Points `HOME`, `XDG_CONFIG_HOME` and the working directory at a fresh temporary
+/// directory for the lifetime of the guard, so tests never read or write the user's
+/// real files (including a legacy `./config.json` that `ConfigManager` would migrate).
 /// Tests run in parallel threads: every test that changes the environment must hold it.
 pub struct IsolatedHome {
     pub dir: PathBuf,
     saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
+    saved_cwd: PathBuf,
     _lock: MutexGuard<'static, ()>,
 }
 
@@ -24,7 +26,9 @@ pub fn isolated_home(name: &str) -> IsolatedHome {
         saved.push((key, std::env::var_os(key)));
         std::env::set_var(key, val);
     }
-    IsolatedHome { dir, saved, _lock: lock }
+    let saved_cwd = std::env::current_dir().unwrap();
+    std::env::set_current_dir(&dir).unwrap();
+    IsolatedHome { dir, saved, saved_cwd, _lock: lock }
 }
 
 impl IsolatedHome {
@@ -43,6 +47,7 @@ impl Drop for IsolatedHome {
                 None => std::env::remove_var(key),
             }
         }
+        let _ = std::env::set_current_dir(&self.saved_cwd);
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
