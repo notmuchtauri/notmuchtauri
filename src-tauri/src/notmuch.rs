@@ -110,7 +110,7 @@ pub struct HeadersInternal {
 
 /// Representation of a single result from `notmuch search --format=json`.
 #[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct MessagElement {
+pub struct MessageElement {
     pub thread: String,
     pub timestamp: i64,
     pub date_relative: String,
@@ -122,7 +122,7 @@ pub struct MessagElement {
     pub tags: Vec<String>,
 }
 
-pub type Messag = Vec<MessagElement>;
+pub type Messages = Vec<MessageElement>;
 
 /// Clean representation for the Frontend as defined in docs/arch/data-model.md.
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -157,8 +157,8 @@ pub struct SearchResult {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SearchResultMessagInternal {
-    pub messages: Vec<MessagElement>,
+pub struct SearchResultInternal {
+    pub messages: Vec<MessageElement>,
     pub total: usize,
 }
 
@@ -192,7 +192,7 @@ impl NotMuchWrapper {
         limit: Option<u32>,
         sort: Option<&str>,
         offset: Option<i32>,
-    ) -> Result<SearchResultMessagInternal, Box<dyn Error>> {
+    ) -> Result<SearchResultInternal, Box<dyn Error>> {
         let total = Self::count_messages(query)?;
         let mut cmd = Command::new("notmuch");
         cmd.arg("search").arg("--format=json");
@@ -222,15 +222,15 @@ impl NotMuchWrapper {
 
         let stdout = String::from_utf8_lossy(&output.stdout);
         if stdout.trim().is_empty() {
-            return Ok(SearchResultMessagInternal {
+            return Ok(SearchResultInternal {
                 messages: vec![],
                 total: 0,
             });
         }
 
-        let messages: Messag = serde_json::from_str(&stdout)?;
+        let messages: Messages = serde_json::from_str(&stdout)?;
         let total = total;
-        return Ok(SearchResultMessagInternal {
+        return Ok(SearchResultInternal {
             messages: messages,
             total: total,
         });

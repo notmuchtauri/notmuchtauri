@@ -7,9 +7,9 @@
 
 Désérialisés depuis `notmuch search --format=json`.
 
-### `MessagElement` *(note : typo dans le nom — voir T-09)*
+### `MessageElement`
 ```rust
-pub struct MessagElement {
+pub struct MessageElement {
     pub thread: String,         // ID du thread (ex: "000000000001234a")
     pub timestamp: i64,
     pub date_relative: String,  // Ex: "2 hours ago"
@@ -21,13 +21,13 @@ pub struct MessagElement {
     pub tags: Vec<String>,      // Ex: ["inbox", "unread"]
 }
 
-pub type Messag = Vec<MessagElement>;
+pub type Messages = Vec<MessageElement>;
 ```
 
-### `SearchResultMessagInternal`
+### `SearchResultInternal`
 ```rust
-pub struct SearchResultMessagInternal {
-    pub messages: Vec<MessagElement>,
+pub struct SearchResultInternal {
+    pub messages: Vec<MessageElement>,
     pub total: usize,   // Via `notmuch count` (appel séparé)
 }
 ```
@@ -97,7 +97,7 @@ pub struct SearchResult {
 pub struct Message {
     pub id: String,         // = thread ID (clé pour ouvrir le thread)
     pub subject: String,
-    pub from: String,       // = MessagElement.authors
+    pub from: String,       // = MessageElement.authors
     pub to: String,         // "Unknown" (non disponible en mode search)
     pub date: String,       // = date_relative
     pub body: String,       // "" (non chargé à ce stade)
@@ -107,7 +107,7 @@ pub struct Message {
 }
 ```
 
-> **T-01** : `is_read` doit être calculé comme `!tags.contains("unread")` depuis `MessagElement.tags`. Zéro appel CLI supplémentaire requis.
+> **T-01** : `is_read` doit être calculé comme `!tags.contains("unread")` depuis `MessageElement.tags`. Zéro appel CLI supplémentaire requis.
 >
 > **T-02** : `has_attachments` nécessite soit une colonne dédiée dans `notmuch search` (non disponible), soit un appel `notmuch show --format=json` léger par message, soit une heuristique sur le nombre de messages dans le thread (`total > matched`). À évaluer.
 
@@ -221,7 +221,7 @@ pub struct AppConfig {
     pub lthostport: Option<String>,     // LanguageTool host:port
     pub calendaremail: Option<String>,  // ⚠️ Défaut hardcodé — voir T-06
     pub llm: Option<LlmConfig>,
-    pub shortcuts: Option<Vec<ShortcuConfig>>, // ⚠️ Typo dans le nom — voir T-09
+    pub shortcuts: Option<Vec<ShortcutConfig>>, // ⚠️ Typo dans le nom — voir T-09
 }
 ```
 
