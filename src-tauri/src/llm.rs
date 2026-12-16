@@ -601,3 +601,81 @@ mod tests {
         assert!(err.contains("choices vide"), "{err}");
     }
 }
+
+/// System prompt turning a request in plain words into a notmuch query.
+pub fn natural_search_system(today: &str, known_tags: &[String]) -> String {
+    format!(
+        "Tu traduis une demande de recherche d'e-mails en requête notmuch. Nous sommes le {today}.\n\
+Syntaxe disponible :\n\
+- from:alice, to:bob@x.org, subject:\"mot ou phrase\", body:mot, mot (texte libre)\n\
+- tag:unread, tag:inbox, tag:flagged, tag:sent, tag:attachment, tag:<étiquette>\n\
+- attachment:*.pdf (pièce jointe nommée), mimetype:application/pdf\n\
+- date:2026-11.. (depuis), date:..2026-11-30 (jusqu'à), date:2026-11-01..2026-11-30, date:7d.., date:1M.., date:1y.., date:yesterday.., date:this_week, date:last_month, date:today\n\
+- and, or, not, parenthèses.\n\
+Étiquettes existantes : {tags}.\n\
+N'invente pas d'étiquette absente de la liste ; préfère from:, subject: et le texte libre.\n\
+Réponds uniquement en JSON : {{\"query\": \"…\", \"explanation\": \"une phrase en français\"}}.",
+        tags = if known_tags.is_empty() { "(aucune)".to_string() } else { known_tags.join(", ") }
+    )
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct NaturalSearch {
+    pub query: String,
+    pub explanation: String,
+}
+
+/// The query of a model answer, checked before it is shown: one line, at most
+/// 500 characters, balanced quotes and parentheses.
+pub fn parse_natural_search(answer: &serde_json::Value) -> Result<NaturalSearch, String> {
+    let raw = answer.get("query").and_then(|q| q.as_str()).unwrap_or("").trim();
+    let query = raw
+        .strip_prefix("notmuch search")
+        .unwrap_or(raw)
+        .trim()
+        .trim_matches('`')
+        .trim()
+        .to_string();
+    if query.is_empty() {
+        return Err("L'IA n'a proposé aucune requête.".into());
+    }
+    if query.chars().count() > 500 || query.chars().any(char::is_control) {
+        return Err("La requête proposée par l'IA est invalide.".into());
+    }
+    if query.matches('"').count() % 2 != 0 {
+        return Err(format!("Guillemets non fermés dans la requête proposée : {query}"));
+    }
+    let mut depth = 0i32;
+    for c in query.chars() {
+        depth += match c { '(' => 1, ')' => -1, _ => 0 };
+        if depth < 0 {
+            break;
+        }
+    }
+    if depth != 0 {
+        return Err(format!("Parenthèses déséquilibrées dans la requête proposée : {query}"));
+    }
+    let explanation = answer.get("explanation").and_then(|e| e.as_str()).unwrap_or("").trim().to_string();
+    Ok(NaturalSearch { query, explanation })
+}
+
+#[cfg(test)]
+mod natural_search_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn queries_are_checked() {
+        let ok = parse_natural_search(&json!({"query": "notmuch search `from:alice and attachment:*.pdf and date:last_month`", "explanation": "PDF d'Alice"})).unwrap();
+        assert_eq!(ok, NaturalSearch { query: "from:alice and attachment:*.pdf and date:last_month".into(), explanation: "PDF d'Alice".into() });
+        assert!(parse_natural_search(&json!({"query": " "})).is_err());
+        assert!(parse_natural_search(&json!({"query": "subject:\"budget"})).is_err());
+        assert!(parse_natural_search(&json!({"query": "(from:a or from:b"})).is_err());
+        assert!(parse_natural_search(&json!({"query": ")from:a("})).is_err());
+        assert!(parse_natural_search(&json!({"query": "from:a\nrm"})).is_err());
+        assert!(parse_natural_search(&json!({"query": "x".repeat(501)})).is_err());
+        assert_eq!(parse_natural_search(&json!({"query": "tag:unread"})).unwrap().explanation, "");
+        let system = natural_search_system("2026-12-16", &["rba".into()]);
+        assert!(system.contains("2026-12-16") && system.contains("Étiquettes existantes : rba."));
+    }
+}
