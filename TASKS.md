@@ -149,7 +149,7 @@ Ce fichier suit l'avancement du développement. Chaque tâche doit être validé
 - [x] **Tâche 19 : Réponses rapides suggérées par l'IA** — `feat/ai-quick-replies`
   - Socle commun : helper Rust de réponse structurée (JSON) du LLM, avec parsing robuste et tests.
   - Bouton « Suggérer des réponses » sous le dernier message : 3 réponses courtes ; un clic ouvre une réponse pré-remplie, jamais d'envoi automatique.
-- [ ] **Tâche 20 : Tags et actions suggérés par l'IA** — `feat/ai-suggestions`
+- [x] **Tâche 20 : Tags et actions suggérés par l'IA** — `feat/ai-suggestions`
   - Sur un fil : tags proposés (application en un clic), tâche RTM et événement ICS pré-remplis dans leurs modales. Chaque suggestion est confirmée.
 - [ ] **Tâche 21 : Résumé de la boîte de réception par l'IA** — `feat/ai-inbox-summary`
   - Bouton dans la liste : une ligne par fil non lu (~30 max), triée par priorité (haute / normale / basse) ; clic sur une ligne pour ouvrir le fil.

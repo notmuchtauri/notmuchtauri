@@ -211,3 +211,10 @@ export interface InvitationDto {
   sequence: number;
   status: string | null;
 }
+
+/** Suggestions of the LLM for a thread (tags, RTM task, calendar event). */
+export interface ThreadSuggestions {
+  tags: { tag: string; existing: boolean }[];
+  task: { title: string; due: string | null } | null;
+  event: { summary: string; start: string; end: string | null; location: string | null } | null;
+}

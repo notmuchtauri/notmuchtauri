@@ -248,6 +248,116 @@ Exactement 3 réponses, chacune d'une à deux phrases, prêtes à envoyer, dans 
 au ton adapté (tutoiement ou vouvoiement comme l'expéditeur). Varie-les : une acceptation ou un accord, \
 une demande de précision, un report ou un refus poli. Pas de formule de politesse finale ni de signature.";
 
+/// Tags managed by notmuch, the sync or this app: never suggested.
+const SYSTEM_TAGS: &[&str] = &[
+    "inbox", "unread", "new", "sent", "replied", "passed", "draft", "flagged", "attachment",
+    "signed", "encrypted", "deleted", "spam", "outbox", "lists", "todo",
+];
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagSuggestion {
+    pub tag: String,
+    /// Already used in the database (otherwise it will be created).
+    pub existing: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskSuggestion {
+    pub title: String,
+    /// Free text understood by Remember The Milk, e.g. "vendredi 18:00".
+    pub due: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventSuggestion {
+    pub summary: String,
+    /// Local `YYYY-MM-DDTHH:MM`.
+    pub start: String,
+    pub end: Option<String>,
+    pub location: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadSuggestions {
+    pub tags: Vec<TagSuggestion>,
+    pub task: Option<TaskSuggestion>,
+    pub event: Option<EventSuggestion>,
+}
+
+/// Lowercase, spaces to '-', only letters, digits, '-', '_', '/', '.'.
+fn normalize_tag(raw: &str) -> Option<String> {
+    let tag: String = raw
+        .trim()
+        .trim_start_matches(['+', '#'])
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("-");
+    let valid = !tag.is_empty()
+        && tag.chars().count() <= 30
+        && tag.chars().all(|c| c.is_alphanumeric() || "-_/.".contains(c));
+    valid.then_some(tag)
+}
+
+/// `YYYY-MM-DDTHH:MM` (seconds dropped), as a datetime-local input expects.
+fn local_datetime(raw: &str) -> Option<String> {
+    let s = raw.trim().replace(' ', "T");
+    let b = s.as_bytes();
+    let ok = s.len() >= 16
+        && b[4] == b'-' && b[7] == b'-' && b[10] == b'T' && b[13] == b':'
+        && s[..16].chars().enumerate().all(|(i, c)| [4, 7, 10, 13].contains(&i) || c.is_ascii_digit());
+    ok.then(|| s[..16].to_string())
+}
+
+fn text_field(v: &serde_json::Value, key: &str) -> Option<String> {
+    v.get(key).and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+}
+
+/// Validates the model's answer: unknown shapes are dropped rather than failing.
+pub fn parse_thread_suggestions(
+    answer: &serde_json::Value,
+    known_tags: &[String],
+    current_tags: &[String],
+) -> ThreadSuggestions {
+    let mut tags: Vec<TagSuggestion> = Vec::new();
+    for raw in answer.get("tags").and_then(|t| t.as_array()).into_iter().flatten() {
+        let Some(tag) = raw.as_str().and_then(normalize_tag) else { continue };
+        let skip = SYSTEM_TAGS.contains(&tag.as_str())
+            || tag.starts_with("lists/")
+            || tag.starts_with("invitation-")
+            || current_tags.contains(&tag)
+            || tags.iter().any(|t| t.tag == tag);
+        if !skip && tags.len() < 5 {
+            tags.push(TagSuggestion { existing: known_tags.contains(&tag), tag });
+        }
+    }
+    let task = answer.get("task").filter(|t| t.is_object()).and_then(|t| {
+        Some(TaskSuggestion { title: text_field(t, "title")?, due: text_field(t, "due") })
+    });
+    let event = answer.get("event").filter(|e| e.is_object()).and_then(|e| {
+        let start = local_datetime(&text_field(e, "start")?)?;
+        let end = text_field(e, "end").and_then(|x| local_datetime(&x)).filter(|x| *x > start);
+        Some(EventSuggestion { summary: text_field(e, "summary")?, start, end, location: text_field(e, "location") })
+    });
+    ThreadSuggestions { tags, task, event }
+}
+
+pub fn thread_suggestions_system(today: &str, known_tags: &[String]) -> String {
+    format!(
+        "Tu aides à trier des e-mails. Nous sommes le {today}. À partir du fil ci-dessous, réponds UNIQUEMENT avec un objet JSON :\n\
+{{\"tags\": [\"…\"], \"task\": {{\"title\": \"…\", \"due\": \"…\"}} ou null, \"event\": {{\"summary\": \"…\", \"start\": \"AAAA-MM-JJTHH:MM\", \"end\": \"AAAA-MM-JJTHH:MM\", \"location\": \"…\"}} ou null}}\n\
+- tags : 0 à 3 tags courts en minuscules, sans espaces ; réutilise en priorité ces tags existants : {}.\n\
+- task : seulement si le fil me demande clairement une action ; titre à l'infinitif, court ; due en texte libre (ex. « vendredi 18:00 ») ou null.\n\
+- event : seulement si le fil propose une réunion ou un rendez-vous avec une date précise ; heures locales.\n\
+N'invente rien : en cas de doute, null ou liste vide.",
+        if known_tags.is_empty() { "(aucun)".to_string() } else { known_tags.join(", ") }
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -262,6 +372,34 @@ mod tests {
         assert_eq!(extract_json(chatty).unwrap()[1], "B");
         let err = extract_json("Désolé, je ne peux pas.").unwrap_err();
         assert!(err.contains("pas du JSON valide") && err.contains("Désolé"), "{err}");
+    }
+
+    #[test]
+    fn thread_suggestions_are_validated_and_normalized() {
+        let known = vec!["projet-x".to_string(), "admin".to_string()];
+        let current = vec!["admin".to_string()];
+        let answer = serde_json::json!({
+            "tags": ["Projet X", "inbox", "#admin", "lists/foo", "Budget 2027", "projet-x", "a b c d e f g h i j k l m n o p", "x<y"],
+            "task": {"title": "  Relire le rapport ", "due": "vendredi 18:00"},
+            "event": {"summary": "Point projet", "start": "2026-12-18 16:00:00", "end": "2026-12-18T15:00", "location": ""}
+        });
+        let s = parse_thread_suggestions(&answer, &known, &current);
+        assert_eq!(
+            s.tags,
+            vec![
+                TagSuggestion { tag: "projet-x".into(), existing: true },
+                TagSuggestion { tag: "budget-2027".into(), existing: false },
+            ]
+        );
+        assert_eq!(s.task, Some(TaskSuggestion { title: "Relire le rapport".into(), due: Some("vendredi 18:00".into()) }));
+        // End before start is dropped; empty location becomes None.
+        assert_eq!(
+            s.event,
+            Some(EventSuggestion { summary: "Point projet".into(), start: "2026-12-18T16:00".into(), end: None, location: None })
+        );
+
+        let empty = parse_thread_suggestions(&serde_json::json!({"tags": "x", "task": null, "event": {"summary": "R", "start": "demain"}}), &known, &[]);
+        assert_eq!(empty, ThreadSuggestions { tags: vec![], task: None, event: None });
     }
 
     #[test]

@@ -12,6 +12,13 @@
         :email-context="formatThreadsForLlm(props.threads)"
         :selection="threadSelection" />
 
+        <ThreadSuggestions v-if="threadIndex === 0 && hasLlm && threadId"
+          :context="formatThreadsForLlm(props.threads)"
+          :current-tags="threadTags"
+          :can-task="!!config()?.rmtmmail"
+          :apply-tag-fn="applyThreadTag"
+          @task="openTask" @event="openEvent" />
+
       
       <!-- Affichage de la racine du thread -->
       <MessageNode 
@@ -23,6 +30,10 @@
     </div>
 
 
+    <RtmTaskModal :is-open="taskPrefill !== null" :message="latestMessage" :prefill="taskPrefill"
+      @close="taskPrefill = null" @task-created="taskPrefill = null" />
+    <IcsEventModal :is-open="eventPrefill !== null" :message="latestMessage" :prefill="eventPrefill"
+      @close="eventPrefill = null" @event-created="eventPrefill = null" />
   </div>
 </template>
 
@@ -32,11 +43,20 @@ import MessageNode from './MessageNode.vue'
 // Assurez-vous d'importer vos interfaces ici
 import type { AppConfig, CopilotSelection, MessageDto, ThreadDto } from '../types' 
 import AiCopilot from './AiCopilot.vue'
+import ThreadSuggestions from './ThreadSuggestions.vue'
+import RtmTaskModal from './RtmTaskModal.vue'
+import IcsEventModal from './IcsEventModal.vue'
+import { invoke } from '@tauri-apps/api/core'
 
 const props  =defineProps({
   threads: {
     type: Array as PropType<ThreadDto[]>,
     required: true
+  },
+  /** Identifiant notmuch du fil (pour l'étiqueter en entier). */
+  threadId: {
+    type: String,
+    default: ''
   }
 })
 const config:  ()=>AppConfig = inject(/* key */ 'appConfig')!
@@ -52,6 +72,28 @@ const latestMessageId = computed(() => {
   return latest?.id ?? null
 })
 provide('latestMessageId', latestMessageId)
+
+// --- Suggestions de l'IA : tags, tâche RTM, événement ---
+const hasLlm = computed(() => !!config()?.llm?.api_url && !!config()?.llm?.model)
+
+const allMessages = computed(() => {
+  const out: MessageDto[] = []
+  const walk = (m: MessageDto) => { out.push(m); m.replies.forEach(walk) }
+  props.threads.forEach(t => t.roots.forEach(walk))
+  return out
+})
+const latestMessage = computed(() => allMessages.value.find(m => m.id === latestMessageId.value) ?? null)
+const threadTags = computed(() => [...new Set(allMessages.value.flatMap(m => m.tags))])
+
+async function applyThreadTag(tag: string) {
+  await invoke('modify_thread_tag', { threadIds: [props.threadId], tag, action: 'add' })
+  allMessages.value.forEach(m => { if (!m.tags.includes(tag)) m.tags = [...m.tags, tag] })
+}
+
+const taskPrefill = ref<{ taskName?: string; due?: string } | null>(null)
+const eventPrefill = ref<{ summary?: string; start?: string; end?: string | null; location?: string | null } | null>(null)
+const openTask = (p: { taskName: string; due?: string }) => { taskPrefill.value = p }
+const openEvent = (p: { summary: string; start: string; end: string | null; location: string | null }) => { eventPrefill.value = p }
 
 onMounted(async () => {
   await nextTick()
