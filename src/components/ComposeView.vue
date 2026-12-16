@@ -256,7 +256,7 @@
         <!-- INSÉRER ICI VOTRE COMPOSANT AI Copilot -->
         <AiCopilot v-if="config?.llm && config?.llm.api_key && config?.llm.api_url && config?.llm.model" 
         layout="vertical" 
-        @insert-text="handleAiInsertion" :email-context="form.body"  />
+        @insert-text="handleAiInsertion" :email-context="form.body" :selection="editorSelection" />
 
       </div>
 
@@ -296,7 +296,7 @@ import { open } from '@tauri-apps/plugin-dialog' // API native pour ouvrir l'exp
 import { useEditor, EditorContent } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 
-import { AddressMatch, AppConfig, ErrorOverlay, LTMatch, Message, MessageDto } from '../types';
+import { AddressMatch, AppConfig, CopilotSelection, ErrorOverlay, LTMatch, Message, MessageDto } from '../types';
 import AiCopilot from './AiCopilot.vue'
 
 // Types
@@ -437,6 +437,8 @@ const form = reactive({
 })
 
 
+const editorSelection = ref<CopilotSelection | null>(null)
+
 // --- 1. INITIALISATION DE TIPTAP ---
 const editor = useEditor({
   extensions: [StarterKit.configure({
@@ -446,6 +448,12 @@ const editor = useEditor({
   })
   ],
   content: form.body,
+  // Sélection courante, proposée au copilote comme contexte (conservée quand l'éditeur perd le focus).
+  onSelectionUpdate: ({ editor }) => {
+    const { from, to, empty } = editor.state.selection
+    const text = empty ? '' : editor.state.doc.textBetween(from, to, '\n')
+    editorSelection.value = text.trim() ? { text, target: { from, to } } : null
+  },
   onUpdate: ({ editor }) => {
     // Synchronisation avec la variable form.body
     form.body = props.isHtml ? editor.getHTML() : editor.getText()
@@ -944,13 +952,28 @@ const applyCorrection = (replacementValue: string) => {
 }
 
 // Pour l'intégration AI Copilot (Remplacement de la méthode Quill)
-const handleAiInsertion = (aiText: string) => {
-  if (props.isHtml && editor.value) {
-    // Insère le HTML ou le texte à la position du curseur
-    editor.value.commands.insertContent(`<p>${aiText}</p>`)
-  } else if (editor.value) {
-    editor.value.commands.insertContent(`${aiText}`)
+// Si la réponse a été demandée sur une sélection, elle remplace cette sélection,
+// à condition que le texte n'ait pas changé entre-temps ; sinon insertion au curseur.
+const handleAiInsertion = (aiText: string, selection: CopilotSelection | null = null) => {
+  if (!editor.value) return
+  // aiText est déjà du HTML en blocs (Markdown rendu) : pas de <p> supplémentaire autour.
+  const content = aiText
+  const range = selection?.target as { from: number; to: number } | undefined
+  const doc = editor.value.state.doc
+  const stillThere = !!range && range.to <= doc.content.size
+    && doc.textBetween(range.from, range.to, '\n') === selection!.text
+  if (stillThere) {
+    // Réponse d'un seul paragraphe : on insère son contenu en ligne pour ne pas couper
+    // le paragraphe (TipTap laisserait des paragraphes vides autour du bloc inséré).
+    const parsed = new DOMParser().parseFromString(aiText, 'text/html').body
+    const single = parsed.children.length === 1 && parsed.firstElementChild?.tagName === 'P'
+      && parsed.textContent?.trim() === parsed.firstElementChild.textContent?.trim()
+    const replacement = single ? parsed.firstElementChild!.innerHTML : content
+    editor.value.chain().focus().insertContentAt({ from: range!.from, to: range!.to }, replacement).run()
+  } else {
+    editor.value.chain().focus().insertContent(content).run()
   }
+  editorSelection.value = null
 }
 
 

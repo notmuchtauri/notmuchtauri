@@ -1,5 +1,6 @@
 <template>
   <div 
+    data-copilot
     class="transition-all duration-300 ease-in-out flex border border-gray-300 rounded-md bg-gray-50 flex-shrink-0 overflow-hidden relative"
     :class="rootClasses"
   >
@@ -58,6 +59,7 @@
             ]"
           >
             <template v-if="msg.role === 'user'">
+              <span v-if="msg.selection" class="block text-[10px] uppercase tracking-wide opacity-75 mb-0.5">Sur la sélection</span>
               {{ msg.content }}
             </template>
             <div 
@@ -68,11 +70,11 @@
           </div>          
           <div v-if="props.layout==='vertical' && msg.role === 'assistant'" class="mt-1 flex justify-start">
             <button 
-              @click="$emit('insert-text', renderMarkdown(msg.content))" 
+              @click="insertAnswer(msg)" 
               class="text-xs text-purple-600 hover:text-purple-800 hover:underline flex items-center"
             >
               <svg class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" /></svg>
-              Insérer dans l'email
+              {{ msg.selection?.target ? 'Remplacer la sélection' : 'Insérer dans l\'email' }}
             </button>
           </div>
         </div>
@@ -112,6 +114,13 @@
           </ul>
         </div>
 
+        <!-- CONTEXTE : SÉLECTION -->
+        <div v-if="activeSelection" data-testid="selection-chip"
+          class="mb-1.5 flex items-center gap-1 text-xs text-purple-800 bg-purple-50 border border-purple-200 rounded px-2 py-1"
+          :title="activeSelection.text">
+          <span class="truncate flex-1">Sélection : {{ activeSelection.text.length }} caractères — « {{ activeSelection.text.slice(0, 40) }}{{ activeSelection.text.length > 40 ? '…' : '' }} »</span>
+          <button type="button" @click="dismissSelection" class="text-purple-500 hover:text-purple-800" title="Utiliser tout le message">×</button>
+        </div>
         <!-- FORMULAIRE -->
         <form @submit.prevent="sendMessage" class="flex gap-1 relative">
           <input 
@@ -141,7 +150,7 @@
 <script setup lang="ts">
 import { ref, nextTick, inject, computed, PropType } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import type { AppConfig } from '../types'
+import type { AppConfig, CopilotSelection } from '../types'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 
@@ -149,6 +158,9 @@ const props = defineProps({
   emailContext: { type: String, default: '' },
   layout: { type: String as PropType<'vertical' | 'horizontal'>, default: 'vertical' },
   message: { type: String, default: 'Comment puis-je vous aider à rédiger ce mail ?' },
+  // Texte sélectionné par l'utilisateur chez le parent (éditeur ou thread) ; `target` est opaque
+  // pour le copilote et renvoyé tel quel avec `insert-text` pour remplacer cette sélection.
+  selection: { type: Object as PropType<CopilotSelection | null>, default: null },
 })
 
 const emit = defineEmits(['insert-text'])
@@ -164,6 +176,24 @@ const inputRef = ref<HTMLInputElement | null>(null)
 interface ChatMessage {
   role: 'user' | 'assistant'
   content: string
+  // Sélection utilisée comme contexte pour cette réponse (cible du remplacement).
+  selection?: CopilotSelection | null
+}
+
+// --- SÉLECTION COMME CONTEXTE ---
+// L'utilisateur peut écarter la sélection courante (×) : elle redevient active dès qu'elle change.
+const dismissedSelectionText = ref<string | null>(null)
+const activeSelection = computed<CopilotSelection | null>(() => {
+  const sel = props.selection
+  if (!sel || !sel.text.trim()) return null
+  return sel.text === dismissedSelectionText.value ? null : sel
+})
+const dismissSelection = () => {
+  dismissedSelectionText.value = props.selection?.text ?? null
+}
+
+const insertAnswer = (msg: ChatMessage) => {
+  emit('insert-text', renderMarkdown(msg.content), msg.selection ?? null)
 }
 const chatHistory = ref<ChatMessage[]>([])
 
@@ -293,7 +323,8 @@ const sendMessage = async () => {
     return
   }
 
-  chatHistory.value.push({ role: 'user', content: text })
+  const selection = activeSelection.value
+  chatHistory.value.push({ role: 'user', content: text, selection })
   userInput.value = ''
   showSuggestions.value = false // Cacher au cas où
   scrollToBottom()
@@ -302,13 +333,13 @@ const sendMessage = async () => {
   try {
     const aiResponse: string = await invoke('ask_llm', {
       prompt: text,
-      context: props.emailContext,
+      context: selection ? selection.text : props.emailContext,
       apiUrl: llmConf.api_url,
       apiKey: llmConf.api_key,
       model: llmConf.model || "gpt-3.5-turbo"
     })
 
-    chatHistory.value.push({ role: 'assistant', content: aiResponse })
+    chatHistory.value.push({ role: 'assistant', content: aiResponse, selection })
   } catch (error) {
     chatHistory.value.push({ 
       role: 'assistant', 

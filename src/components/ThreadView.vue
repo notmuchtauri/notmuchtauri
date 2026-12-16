@@ -1,5 +1,5 @@
 <template>
-  <div class="max-w-8xl mx-auto p-2 space-y-8">
+  <div ref="threadRoot" class="max-w-8xl mx-auto p-2 space-y-8">
     <div v-for="(thread, threadIndex) in threads" :key="threadIndex" class="space-y-4">
       <h2 class="text-xl font-bold text-gray-800 border-b pb-2 mb-4">
         Sujet : {{ thread.roots[0]?.subject || 'Sans objet' }}
@@ -9,7 +9,8 @@
         config().llm?.api_url && config().llm?.model"  
         layout="horizontal"
         message="Comment puis-je vous aider à comprendre ce thread ?"
-        :email-context="formatThreadsForLlm(props.threads)"  />
+        :email-context="formatThreadsForLlm(props.threads)"
+        :selection="threadSelection" />
 
       
       <!-- Affichage de la racine du thread -->
@@ -27,10 +28,10 @@
 </template>
 
 <script setup lang="ts">
-import { inject, PropType } from 'vue'
+import { inject, onMounted, onUnmounted, PropType, ref } from 'vue'
 import MessageNode from './MessageNode.vue'
 // Assurez-vous d'importer vos interfaces ici
-import type { AppConfig, MessageDto, ThreadDto } from '../types' 
+import type { AppConfig, CopilotSelection, MessageDto, ThreadDto } from '../types' 
 import AiCopilot from './AiCopilot.vue'
 
 const props  =defineProps({
@@ -40,6 +41,26 @@ const props  =defineProps({
   }
 })
 const config:  ()=>AppConfig = inject(/* key */ 'appConfig')!
+
+// --- Sélection dans le thread, proposée au copilote comme contexte ---
+// Cliquer dans le champ du copilote déplace la sélection du document : on ne réagit donc
+// qu'aux sélections faites dans le thread (une sélection vide dans le thread l'efface).
+const threadRoot = ref<HTMLElement | null>(null)
+const threadSelection = ref<CopilotSelection | null>(null)
+
+const onSelectionChange = () => {
+  const sel = window.getSelection()
+  const root = threadRoot.value
+  if (!sel || !root || !sel.anchorNode || !root.contains(sel.anchorNode)) return
+  // Le copilote fait partie du thread : ignorer les sélections dans ses propres champs.
+  const anchorEl = sel.anchorNode instanceof Element ? sel.anchorNode : sel.anchorNode.parentElement
+  if (anchorEl?.closest('input, textarea, [data-copilot]')) return
+  const text = sel.toString()
+  threadSelection.value = text.trim() ? { text } : null
+}
+
+onMounted(() => document.addEventListener('selectionchange', onSelectionChange))
+onUnmounted(() => document.removeEventListener('selectionchange', onSelectionChange))
 
 
 
