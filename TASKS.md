@@ -167,7 +167,7 @@ Ce fichier suit l'avancement du développement. Chaque tâche doit être validé
   - Appliquées automatiquement après chaque synchronisation (après `notmuch new`) aux nouveaux messages ; bouton pour les appliquer à l'existant, avec le nombre de messages concernés avant confirmation.
 - [x] **Tâche 24 : Mettre un fil en sourdine** — `feat/mute-thread`
   - Action « Mettre en sourdine » sur un fil (tag `muted`) ; après chaque synchronisation, les nouvelles réponses d'un fil en sourdine quittent la boîte de réception (via le moteur de règles de la tâche 23).
-- [ ] **Tâche 25 : Notifications de bureau** — `feat/notifications`
+- [x] **Tâche 25 : Notifications de bureau** — `feat/notifications`
   - Après synchronisation, une notification par nouveau message non lu de la boîte de réception (expéditeur, objet ; regroupées au-delà de 3), hors listes de diffusion et fils en sourdine.
   - Un clic met la fenêtre au premier plan et ouvre le fil ; désactivable dans les paramètres.
 - [ ] **Tâche 26 : Boîte d'envoi** — `feat/outbox`

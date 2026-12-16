@@ -60,6 +60,7 @@ export interface AppConfig {
   llm: LlmConfig | null;  
   shortcuts: ShortcutConfig[];
   rules?: TagRule[];
+  notifications?: boolean;
 }
 
   export interface SearchResult {

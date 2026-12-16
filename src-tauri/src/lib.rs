@@ -12,6 +12,7 @@ mod attachments;
 mod address_book;
 mod ics;
 mod rules;
+mod notifications;
 mod mailing_lists;
 #[cfg(test)]
 mod test_support;

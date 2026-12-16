@@ -44,6 +44,9 @@ pub struct AppConfig {
     /// Tagging rules applied after each sync.
     #[serde(default)]
     pub rules: Option<Vec<crate::rules::TagRule>>,
+    /// Desktop notifications for new mail (on when absent).
+    #[serde(default)]
+    pub notifications: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -81,6 +84,7 @@ impl Default for AppConfig {
             llm: None,
             shortcuts:None,
             rules: None,
+            notifications: None,
         }
     }
 }
