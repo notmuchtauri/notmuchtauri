@@ -6,7 +6,7 @@ import { onMounted, onUnmounted } from 'vue'
  */
 export type ShortcutAction =
   | 'next' | 'previous' | 'open' | 'toggleSelection' | 'selectAll'
-  | 'delete' | 'spam' | 'toggleRead' | 'compose'
+  | 'delete' | 'spam' | 'toggleRead' | 'toggleMute' | 'compose'
   | 'reply' | 'replyAll' | 'forward'
   | 'focusSearch' | 'closeTab' | 'nextTab' | 'previousTab'
   | 'escape' | 'help'
@@ -35,6 +35,7 @@ export const SHORTCUTS: Shortcut[] = [
   { action: 'delete', keys: ['#', 'Suppr'], description: 'Supprimer la sélection', group: 'Messages', match: key('#', 'Delete') },
   { action: 'spam', keys: ['!'], description: 'Marquer la sélection comme spam', group: 'Messages', match: key('!') },
   { action: 'toggleRead', keys: ['u'], description: 'Marquer comme lu / non lu', group: 'Messages', match: key('u') },
+  { action: 'toggleMute', keys: ['m'], description: 'Mettre en sourdine / réactiver (sélection, sinon fil courant)', group: 'Messages', match: key('m') },
   { action: 'compose', keys: ['c', 'Ctrl+N'], description: 'Nouveau message', group: 'Messages', match: (e) => key('c')(e) || (mod(e) && !e.shiftKey && e.key.toLowerCase() === 'n') },
   { action: 'reply', keys: ['r'], description: 'Répondre (fil ouvert)', group: 'Messages', match: key('r') },
   { action: 'replyAll', keys: ['a'], description: 'Répondre à tous (fil ouvert)', group: 'Messages', match: key('a') },

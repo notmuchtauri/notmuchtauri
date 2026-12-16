@@ -518,6 +518,14 @@ async fn apply_tag_rule(rule: rules::TagRule) -> Result<u64, String> {
         .map_err(|e| e.to_string())?
 }
 
+/// Mutes or unmutes threads (tag `muted`; muting also removes them from the inbox).
+#[tauri::command]
+async fn set_thread_muted(thread_ids: Vec<String>, muted: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || rules::set_muted(&thread_ids, muted))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -556,6 +564,7 @@ pub fn run() {
             mailing_lists,
             preview_tag_rule,
             apply_tag_rule,
+            set_thread_muted,
             mark_list_read,
             list_unsubscribe_info,
             unsubscribe_one_click,
