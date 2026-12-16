@@ -225,6 +225,8 @@ interface Tab {
   originalMessageId?: string; // For COMPOSE (to know who we are replying to)
   isHtml: boolean,
   message: MessageDto | null
+  /** Texte placé en tête d'une réponse (ex. réponse rapide suggérée par l'IA). */
+  initialText?: string
 }
 
 const openTabs = ref<Tab[]>([]);
@@ -253,7 +255,8 @@ function openThread(id: string) {
 
 
 
-const openReply = (message: MessageDto, subject: string, replyMode: 'reply' | 'reply-all' | 'forward' | 'editasnew'| 'new' | 'none'
+const openReply = (message: MessageDto, subject: string, replyMode: 'reply' | 'reply-all' | 'forward' | 'editasnew'| 'new' | 'none',
+  initialText?: string
 ) => {
   const newId = crypto.randomUUID();
 
@@ -264,7 +267,8 @@ const openReply = (message: MessageDto, subject: string, replyMode: 'reply' | 'r
     title: replyMode === 'reply' ? 'reply' : replyMode === 'reply-all' ? 'reply-all' : 'forward' + `: ${subject}`,
     originalMessageId: message.id,
     isHtml: message.htmlBody !== null && message.htmlBody !== '',
-    message: message
+    message: message,
+    initialText
   });
 
   activeTabId.value = newId;
@@ -830,6 +834,7 @@ async function scrollToSelectedMessage() {
               @close="closeTab" 
               :message="tab.message" 
               :reply-mode="tab.replyMode"
+              :initial-text="tab.initialText"
               :isHtml="tab.isHtml" 
               :message-id="tab.originalMessageId!" 
               :tabs-id="tab.id" 
