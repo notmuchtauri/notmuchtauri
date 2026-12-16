@@ -319,6 +319,30 @@ async fn ask_llm(
         .map_err(|e| e.to_string())
 }
 
+/// Three short replies to an email, suggested by the configured LLM (on demand).
+/// The API key is read here, never sent by the frontend.
+#[tauri::command]
+async fn suggest_quick_replies(context: String) -> Result<Vec<String>, String> {
+    let config = config::ConfigManager::load().map_err(|e| e.to_string())?;
+    let llm = config.llm.ok_or("Aucun modèle d'IA configuré (Paramètres).")?;
+    let (Some(url), Some(model)) = (llm.api_url.filter(|u| !u.is_empty()), llm.model.filter(|m| !m.is_empty())) else {
+        return Err("Configuration de l'IA incomplète (URL ou modèle).".to_string());
+    };
+    let key = llm.api_key.unwrap_or_default();
+    // Keep the request small: the latest message is enough for a short reply.
+    let context: String = context.chars().take(8000).collect();
+    let answer = llm::LLMWrapper::chat(
+        llm::QUICK_REPLIES_SYSTEM,
+        &format!("E-mail auquel répondre :\n---\n{context}\n---"),
+        &url,
+        &key,
+        model,
+        0.7,
+    )
+    .await?;
+    llm::string_list(&llm::extract_json(&answer)?, "replies", 3)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -351,6 +375,7 @@ pub fn run() {
             get_message_part_bytes,
             default_dialog_dir,
             reply_to_invitation,
+            suggest_quick_replies,
             modify_message_tag,
             modify_thread_tag,
             send_email,

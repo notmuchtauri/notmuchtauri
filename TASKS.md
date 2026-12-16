@@ -146,7 +146,7 @@ Ce fichier suit l'avancement du développement. Chaque tâche doit être validé
   - Détecter une invitation reçue (`text/calendar`, `METHOD:REQUEST`) et afficher une carte : titre, date, lieu, organisateur.
   - Boutons Accepter / Peut-être / Refuser : envoi d'un `METHOD:REPLY` (même `UID`, `PARTSTAT`) à l'organisateur via msmtp.
   - Parsing ICS en Rust, testé (fuseaux horaires, journées entières).
-- [ ] **Tâche 19 : Réponses rapides suggérées par l'IA** — `feat/ai-quick-replies`
+- [x] **Tâche 19 : Réponses rapides suggérées par l'IA** — `feat/ai-quick-replies`
   - Socle commun : helper Rust de réponse structurée (JSON) du LLM, avec parsing robuste et tests.
   - Bouton « Suggérer des réponses » sous le dernier message : 3 réponses courtes ; un clic ouvre une réponse pré-remplie, jamais d'envoi automatique.
 - [ ] **Tâche 20 : Tags et actions suggérés par l'IA** — `feat/ai-suggestions`

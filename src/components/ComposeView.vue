@@ -321,6 +321,8 @@ const props = defineProps<{
   isHtml: boolean,
   message: MessageDto | null
   config: AppConfig | undefined
+  /** Texte placé en tête de la réponse (réponse rapide IA). */
+  initialText?: string
 }>()
 
 // const emit = defineEmits(['close','sent']);
@@ -649,15 +651,19 @@ const init = async () => {
     })
 
         form.subject = replyData.subject || ''
+        const lead = props.initialText?.trim() ?? ''
         if (!props.isHtml) {
-          form.body = `\n${replyData.body}`
+          form.body = `${lead}\n${replyData.body}`
           if (editor.value) {
-            editor.value.commands.insertContent(`\n${replyData.body} `)
+            editor.value.commands.insertContent(`${escapeHtml(lead)}\n${replyData.body} `)
           }
         } else {
-          form.body = replyData.bodyhtml
+          const leadHtml = lead
+            ? lead.split(/\n{2,}/).map(p => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')
+            : '<p></p>'
+          form.body = leadHtml + replyData.bodyhtml
           if (editor.value) {
-            editor.value.commands.setContent('<p></p>' + replyData.bodyhtml)
+            editor.value.commands.setContent(leadHtml + replyData.bodyhtml)
           }
 
         }
@@ -743,6 +749,9 @@ const removeAttachment = (index: number) => {
 }
 
 // --- ENVOI DU MAIL ---
+
+const escapeHtml = (text: string): string =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 const splitEmails = (emailsStr: string): string[] => {
   return emailsStr

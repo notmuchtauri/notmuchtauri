@@ -42,24 +42,38 @@ impl LLMWrapper {
         api_key: String,
         model: String,
     ) -> Result<String, String> {
-        // Utilisation du Client de tauri_plugin_http
-        let client = Client::new();
+        Self::chat(
+            "Tu es un assistant expert pour aider à la rédaction et l'analyse d'e-mails. Réponds de manière concise, professionnelle, et respecte la langue demandée.",
+            &format!("Contexte de l'e-mail original :\n---\n{}\n---\n\nMa demande : {}", context, prompt),
+            &api_url,
+            &api_key,
+            model,
+            0.7,
+        )
+        .await
+    }
 
+    /// One chat completion (OpenAI-compatible API): system + user message.
+    pub async fn chat(
+        system: &str,
+        user: &str,
+        api_url: &str,
+        api_key: &str,
+        model: String,
+        temperature: f32,
+    ) -> Result<String, String> {
+        let api_url = api_url.to_string();
+        let api_key = api_key.to_string();
+        let client = Client::new();
         let messages = vec![
-        ChatMessage {
-            role: "system".to_string(),
-            content: "Tu es un assistant expert pour aider à la rédaction et l'analyse d'e-mails. Réponds de manière concise, professionnelle, et respecte la langue demandée.".to_string(),
-        },
-        ChatMessage {
-            role: "user".to_string(),
-            content: format!("Contexte de l'e-mail original :\n---\n{}\n---\n\nMa demande : {}", context, prompt),
-        },
-    ];
+            ChatMessage { role: "system".to_string(), content: system.to_string() },
+            ChatMessage { role: "user".to_string(), content: user.to_string() },
+        ];
 
         let request_body = ChatRequest {
             model,
             messages,
-            temperature: 0.7,
+            temperature,
         };
 
         let resp = client
@@ -182,9 +196,83 @@ pub(crate) fn parse_chat_response(
         .ok_or_else(|| "L'API n'a renvoyé aucune réponse (choices vide).".to_string())
 }
 
+/// The JSON value in a model answer: bare, in a ```json fence, or surrounded by text.
+pub fn extract_json(answer: &str) -> Result<serde_json::Value, String> {
+    let text = answer.trim();
+    if let Ok(v) = serde_json::from_str(text) {
+        return Ok(v);
+    }
+    // First '{' or '[' to the matching last '}' or ']'.
+    let start = text.find(|c| c == '{' || c == '[');
+    let end = text.rfind(|c| c == '}' || c == ']');
+    if let (Some(start), Some(end)) = (start, end) {
+        if start < end {
+            if let Ok(v) = serde_json::from_str(&text[start..=end]) {
+                return Ok(v);
+            }
+        }
+    }
+    let excerpt: String = text.chars().take(EXCERPT_LEN).collect();
+    Err(format!("La réponse de l'IA n'est pas du JSON valide : {excerpt}"))
+}
+
+/// Strings of `answer[key]` (or of the answer itself when it is an array):
+/// trimmed, non-empty, without duplicates, at most `max`.
+pub fn string_list(answer: &serde_json::Value, key: &str, max: usize) -> Result<Vec<String>, String> {
+    let list = answer
+        .get(key)
+        .or(Some(answer))
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| format!("La réponse de l'IA ne contient pas de liste « {key} »."))?;
+    let mut out: Vec<String> = Vec::new();
+    for item in list {
+        let text = item
+            .as_str()
+            .map(str::to_string)
+            .or_else(|| item.get("text").and_then(|t| t.as_str()).map(str::to_string))
+            .unwrap_or_default();
+        let text = text.trim().to_string();
+        if !text.is_empty() && !out.contains(&text) && out.len() < max {
+            out.push(text);
+        }
+    }
+    if out.is_empty() {
+        return Err("L'IA n'a proposé aucune réponse.".to_string());
+    }
+    Ok(out)
+}
+
+pub const QUICK_REPLIES_SYSTEM: &str = "Tu proposes des réponses courtes à un e-mail. \
+Réponds UNIQUEMENT avec un objet JSON de la forme {\"replies\": [\"…\", \"…\", \"…\"]}, sans texte autour. \
+Exactement 3 réponses, chacune d'une à deux phrases, prêtes à envoyer, dans la langue de l'e-mail, \
+au ton adapté (tutoiement ou vouvoiement comme l'expéditeur). Varie-les : une acceptation ou un accord, \
+une demande de précision, un report ou un refus poli. Pas de formule de politesse finale ni de signature.";
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extract_json_accepts_bare_fenced_and_wrapped_answers() {
+        let v = extract_json(r#"{"replies": ["Oui"]}"#).unwrap();
+        assert_eq!(v["replies"][0], "Oui");
+        let fenced = "```json\n{\"replies\": [\"Merci\"]}\n```";
+        assert_eq!(extract_json(fenced).unwrap()["replies"][0], "Merci");
+        let chatty = "Voici mes propositions : [\"A\", \"B\"] J'espère que cela aide.";
+        assert_eq!(extract_json(chatty).unwrap()[1], "B");
+        let err = extract_json("Désolé, je ne peux pas.").unwrap_err();
+        assert!(err.contains("pas du JSON valide") && err.contains("Désolé"), "{err}");
+    }
+
+    #[test]
+    fn string_list_cleans_dedupes_and_caps() {
+        let v = serde_json::json!({"replies": ["  Oui, merci. ", "", "Oui, merci.", {"text": "Pouvez-vous préciser ?"}, 3, "Plus tard", "En trop"]});
+        assert_eq!(string_list(&v, "replies", 3).unwrap(), ["Oui, merci.", "Pouvez-vous préciser ?", "Plus tard"]);
+        let bare = serde_json::json!(["Un"]);
+        assert_eq!(string_list(&bare, "replies", 3).unwrap(), ["Un"]);
+        assert!(string_list(&serde_json::json!({"replies": []}), "replies", 3).is_err());
+        assert!(string_list(&serde_json::json!({"other": 1}), "replies", 3).is_err());
+    }
 
     const OK: &str = r#"{"id":"x","choices":[{"index":0,"message":{"role":"assistant","content":"Résumé du fil"}}]}"#;
 

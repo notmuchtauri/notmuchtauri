@@ -264,6 +264,8 @@
             </div>
           </div>
         </div>
+        <QuickReplies v-if="showQuickReplies" :message="message"
+          @pick="(text: string) => replyFunction(message, message.subject, 'reply', text)" />
       </div>
     </div>
 
@@ -333,6 +335,7 @@ import RtmTaskModal from './RtmTaskModal.vue'
 import IcsEventModal from './IcsEventModal.vue'
 import PdfViewerModal from './PdfViewerModal.vue'
 import InvitationCard from './InvitationCard.vue'
+import QuickReplies from './QuickReplies.vue'
 
 const props = defineProps({
   message: {
@@ -352,7 +355,8 @@ const props = defineProps({
 
 
 const replyFunction: (message: MessageDto, subject: string,
-  replyMode: 'reply' | 'reply-all' | 'forward' | 'new' | 'editasnew' | 'none'
+  replyMode: 'reply' | 'reply-all' | 'forward' | 'new' | 'editasnew' | 'none',
+  initialText?: string
 ) => void = inject(/* key */ 'replyFunction')!
 
 const config:  ()=>AppConfig = inject(/* key */ 'appConfig')!
@@ -382,6 +386,12 @@ const onInvitationAnswered = (partstat: 'ACCEPTED' | 'TENTATIVE' | 'DECLINED') =
   const tag = `invitation-${partstat.toLowerCase()}`
   props.message.tags = [...props.message.tags.filter(t => !t.startsWith('invitation-')), tag]
 }
+
+// Réponses rapides IA : sous le dernier message du fil, si un modèle est configuré.
+const showQuickReplies = computed(() => {
+  const llm = config()?.llm
+  return props.message.id === latestMessageId.value && !!llm?.api_url && !!llm?.model
+})
 
 const toggle = () => {
   isExpanded.value = !isExpanded.value
