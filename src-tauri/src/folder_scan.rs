@@ -36,14 +36,10 @@ impl FolderScanner {
                     } else {
                         // Not a maildir, but might contain maildirs, so we recurse
 
-                        let pathname = path.file_name();
-                        if pathname.is_some()
-                            && !pathname
-                                .unwrap()
-                                .to_string_lossy()
-                                .to_string()
-                                .starts_with(".")
-                        {
+                        let hidden = path
+                            .file_name()
+                            .is_none_or(|n| n.to_string_lossy().starts_with('.'));
+                        if !hidden {
                             let children = Self::scan(&path).unwrap_or_default();
                             nodes.push(FolderNode {
                                 name,

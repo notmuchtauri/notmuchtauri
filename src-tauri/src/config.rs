@@ -123,9 +123,9 @@ pub(crate) fn resolve_config_path(custom_path: &Option<String>, default_filename
         if let Some(path_str) = custom_path {
             if !path_str.trim().is_empty() {
                 // Gère l'expansion du tilde "~/"
-                if path_str.starts_with("~/") {
+                if let Some(rest) = path_str.strip_prefix("~/") {
                     if let Some(mut home) = dirs::home_dir() {
-                        home.push(&path_str[2..]);
+                        home.push(rest);
                         return Some(home);
                     }
                 }
@@ -427,16 +427,18 @@ mod tests {
     #[test]
     fn save_then_load_round_trip_in_isolated_home() {
         let _env = crate::test_support::isolated_home("config-roundtrip");
-        let mut cfg = AppConfig::default();
-        cfg.rmtmmail = Some("tasks@example.org".into());
-        cfg.calendaremail = Some("cal@example.org".into());
-        cfg.accounts = Some(vec![AccountConfig {
-            id: "work".into(),
-            label: "Work".into(),
-            email: "me@example.org".into(),
-            sent_folder: Some("Sent".into()),
-            is_default: None,
-        }]);
+        let cfg = AppConfig {
+            rmtmmail: Some("tasks@example.org".into()),
+            calendaremail: Some("cal@example.org".into()),
+            accounts: Some(vec![AccountConfig {
+                id: "work".into(),
+                label: "Work".into(),
+                email: "me@example.org".into(),
+                sent_folder: Some("Sent".into()),
+                is_default: None,
+            }]),
+            ..Default::default()
+        };
         ConfigManager::save(&cfg).unwrap();
 
         let path = ConfigManager::config_file_path().unwrap();

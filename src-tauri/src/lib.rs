@@ -64,28 +64,16 @@ fn save_config(mut config: AppConfig) -> Result<(), String> {
             continue;
         }
 
-        // On extrait le nom du dossier racine (ex: "IRISA" pour "/home/user/mail/IRISA")
-        let name = path.file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| root_path.to_string());
-
         // On lance le parcours récursif
-        let children = FolderScanner::scan(path);
-        if children.is_err() {
-            eprintln!("Erreur lors du scan de {}: {}", root_path, children.unwrap_err());
-            continue;
-        } else {
-    
-            let children = children.unwrap();
-            if children.is_empty() {
-                eprintln!("Aucun sous-dossier trouvé dans {}", root_path);
-            } else  {
-                for child in children.iter() {
-                    root1.children.push(child.clone());
-                }
+        match FolderScanner::scan(path) {
+            Err(e) => {
+                eprintln!("Erreur lors du scan de {}: {}", root_path, e);
+                continue;
             }
+            Ok(children) if children.is_empty() => eprintln!("Aucun sous-dossier trouvé dans {}", root_path),
+            Ok(children) => root1.children.extend(children),
         }
-                roots.push(root1);
+        roots.push(root1);
 
     }
 
@@ -134,7 +122,7 @@ fn get_message_details(id: String,exclude:bool) -> Result<Vec<ThreadDto>, String
 
 #[tauri::command]
 fn get_message_part(message_id: &str, part_id: u32) -> Result<String, String> {
-    NotMuchWrapper::get_message_part(&message_id, part_id).map_err(|e| e.to_string())
+    NotMuchWrapper::get_message_part(message_id, part_id).map_err(|e| e.to_string())
 }
 
 /// Writes the attachment to a private temp dir and opens it with the default app.
@@ -164,16 +152,16 @@ fn get_message_part_bytes(message_id: &str, part_id: u32) -> Result<tauri::ipc::
 
 #[tauri::command]
 fn save_message_part(message_id: &str, part_id: u32, output_path: &str) -> Result<(), String> {
-    NotMuchWrapper::save_message_part(&message_id, part_id, &output_path).map_err(|e| e.to_string())
+    NotMuchWrapper::save_message_part(message_id, part_id, output_path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn modify_message_tag(message_id: &str, tag: &str, action: &str) -> Result<(), String> {
-    NotMuchWrapper::modify_message_tag(&message_id, &tag, &action).map_err(|e| e.to_string())
+    NotMuchWrapper::modify_message_tag(message_id, tag, action).map_err(|e| e.to_string())
 }
 #[tauri::command]
 fn modify_thread_tag(thread_ids: Vec<&str>, tag: &str, action: &str) -> Result<(), String> {
-    NotMuchWrapper::modify_thread_tag(thread_ids, &tag, &action).map_err(|e| e.to_string())
+    NotMuchWrapper::modify_thread_tag(thread_ids, tag, action).map_err(|e| e.to_string())
 }
 
 #[derive(serde::Serialize)]
@@ -351,11 +339,6 @@ async fn send_ics_email(
     .await
 }
 
-/*
- fn lookup_address(query: &str) -> Result<Vec<AddressMatch>, String> {
-NotMuchWrapper::lookup_address(query).map_err(|e| e.to_string())
-
- }*/
 
 #[tauri::command]
 async fn ask_llm(
@@ -752,7 +735,7 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_window_state::Builder::new().build())
-        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {}))
+        .plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| {}))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|_app| {

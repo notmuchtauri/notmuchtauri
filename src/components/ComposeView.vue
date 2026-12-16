@@ -69,7 +69,6 @@
       <!-- Cc -->
       <div class="flex items-center">
         <label class="w-20 font-medium text-gray-500 text-right pr-4">Cc</label>
-        <!--        <input v-model="form.cc" type="text" class="flex-1 bg-transparent border-none focus:ring-0 text-gray-800 p-1" />-->
         <div :ref="(el) => setContainerRef(el, 'cc')"
           class="relative flex flex-wrap items-center gap-1 p-1 rounded-md dark:bg-zinc-800 focus-within:ring-2 focus-within:ring-blue-500 transition-all  w-full">
           <!-- Pills -->
@@ -332,7 +331,6 @@ const props = defineProps<{
   prefill?: { to: string; subject: string; body: string }
 }>()
 
-// const emit = defineEmits(['close','sent']);
 
 const emit = defineEmits<{
   (e: 'close', id: string): void
