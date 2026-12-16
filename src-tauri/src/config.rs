@@ -73,7 +73,7 @@ impl Default for AppConfig {
             default_sent_folder: Some("Sent".to_string()),
             rmtmmail: None,
             lthostport: None,
-            calendaremail: Some("barais@irisa.fr".to_string()),
+            calendaremail: None,
             llm: None,
             shortcuts:None
         }
@@ -379,7 +379,7 @@ fn resolve_config_path(custom_path: &Option<String>, default_filename: &str) -> 
                             current_id = parts[1].to_string();
                         }
                     } 
-                    // Cherche l'adresse email d'expédition "from barais@irisa.fr"
+                    // Cherche l'adresse email d'expédition "from user@example.org"
                     else if line.starts_with("from ") {
                         let parts: Vec<&str> = line.split_whitespace().collect();
                         if parts.len() >= 2 {
