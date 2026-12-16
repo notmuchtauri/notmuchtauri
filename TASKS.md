@@ -55,6 +55,13 @@ Ce fichier suit l'avancement du développement. Chaque tâche doit être validé
 - [x] **Tâche 13 : Transformer en tâche un message** https://www.rememberthemilk.com/services/email/
 - [x] **Tâche 14 : Instance unique**
 - [x] **Tâche 15 : Refresh automatique des nouveaux mails (daemon IMAP IDLE)**
+- [ ] **Tâche 16 : Dossier par défaut des téléchargements et pièces jointes** — `feat/default-download-dir`
+  - Ouvrir par défaut dans le dossier de téléchargement de l'utilisateur, celui que le système déclare
+    (XDG `XDG_DOWNLOAD_DIR` sous Linux : `~/Téléchargements`, `~/Downloads`… selon la langue),
+    via `downloadDir()` de `@tauri-apps/api/path`, sans deviner d'après la langue.
+  - « Enregistrer sous » d'une pièce jointe : `defaultPath` = `<dossier de téléchargement>/<nom du fichier>`.
+  - « Joindre un fichier » : `defaultPath` = dossier de téléchargement.
+  - Repli si le dossier n'existe pas : dossier personnel (`homeDir()`).
 
 ## Phase 5 : Dette Technique & Sécurité
 
