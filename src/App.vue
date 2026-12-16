@@ -219,7 +219,7 @@ onMounted(async () => {
 
 interface Tab {
   id: string;
-  type: 'VIEW' | 'COMPOSE';
+  type: 'VIEW' | 'COMPOSE' | 'SUMMARY';
   replyMode: 'reply' | 'reply-all' | 'forward' | 'new' | 'editasnew' |'none';
   title: string;
   threadId?: string; // For VIEW
@@ -228,6 +228,8 @@ interface Tab {
   message: MessageDto | null
   /** Texte placé en tête d'une réponse (ex. réponse rapide suggérée par l'IA). */
   initialText?: string
+  /** Fils non lus figés à l'ouverture d'un onglet de résumé IA. */
+  summaryThreads?: Message[]
 }
 
 const openTabs = ref<Tab[]>([]);
@@ -474,7 +476,22 @@ const markAsRead = (messageId:string)=>{
 // --- Raccourcis clavier (table : composables/useKeyboardShortcuts.ts) ---
 const searchInputRef = ref<HTMLInputElement | null>(null);
 const showShortcutsHelp = ref(false);
-const showInboxSummary = ref(false);
+// Résumé IA dans un onglet : il reste ouvert pendant qu'on lit les fils résumés.
+function openSummaryTab() {
+  const unread = messages.value.filter(m => m.tags.includes('unread'))
+  const time = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(new Date())
+  const id = crypto.randomUUID()
+  openTabs.value.push({
+    id,
+    type: 'SUMMARY',
+    replyMode: 'none',
+    title: `✨ Résumé ${time}`,
+    isHtml: true,
+    message: null,
+    summaryThreads: unread.map(m => ({ ...m, tags: [...m.tags] })),
+  })
+  activeTabId.value = id
+}
 // Fil chargé par chaque onglet de lecture, pour répondre au clavier (r / a / f).
 const threadsByTab = new Map<string, ThreadDto[]>();
 
@@ -672,7 +689,7 @@ async function scrollToSelectedMessage() {
 
           <!-- Résumé IA des fils non lus -->
           <button v-if="config?.llm?.api_url && config?.llm?.model"
-            @click="showInboxSummary = true"
+            @click="openSummaryTab"
             title="Résumer les fils non lus de cette liste avec l'IA"
             class="p-1.5 text-purple-600 dark:text-purple-300 rounded hover:bg-purple-100 dark:hover:bg-zinc-700 transition-colors text-sm leading-none"
           >✨</button>
@@ -837,6 +854,11 @@ async function scrollToSelectedMessage() {
               @mark-as-read="markAsRead"
               @loaded="(details: ThreadDto[]) => threadsByTab.set(tab.id, details)"
             />
+            <InboxSummary
+              v-else-if="tab.type === 'SUMMARY'"
+              :messages="tab.summaryThreads ?? []"
+              @open="selectMessage"
+            />
             <ComposeView 
               v-else 
               :config="config" 
@@ -890,8 +912,6 @@ async function scrollToSelectedMessage() {
 
     </main>
     <ShortcutsHelp v-if="showShortcutsHelp" @close="showShortcutsHelp = false" />
-    <InboxSummary v-if="showInboxSummary" :messages="messages"
-      @close="showInboxSummary = false"
-      @open="(id: string) => { showInboxSummary = false; selectMessage(id) }" />
+
   </div>
 </template>
