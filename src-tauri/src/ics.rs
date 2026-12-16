@@ -367,6 +367,23 @@ pub fn utc_stamp(secs: u64) -> String {
     format!("{:04}{:02}{:02}T{:02}{:02}{:02}Z", y, m, d, rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
+/// Adds `ORGANIZER:mailto:<email>` to every VEVENT that has none (iTIP requests
+/// need one for the replies to come back to the sender).
+pub fn with_organizer(ics: &str, email: &str) -> String {
+    if unfold(ics).iter().any(|l| l.to_ascii_uppercase().starts_with("ORGANIZER")) {
+        return ics.to_string();
+    }
+    let eol = if ics.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut out = String::with_capacity(ics.len() + 64);
+    for line in ics.split_inclusive('\n') {
+        out.push_str(line);
+        if line.trim_end().eq_ignore_ascii_case("BEGIN:VEVENT") {
+            out.push_str(&format!("ORGANIZER:mailto:{email}{eol}"));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -403,6 +420,17 @@ BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Rappel\r\nEND:VALARM\r\nEND:VEVENT
         assert_eq!(inv.attendees[1].partstat.as_deref(), Some("NEEDS-ACTION"));
         assert_eq!(inv.sequence, 3);
         assert!(!inv.recurring);
+    }
+
+    #[test]
+    fn with_organizer_adds_it_only_when_missing() {
+        let ics = "BEGIN:VCALENDAR\nMETHOD:REQUEST\nBEGIN:VEVENT\nUID:u\nEND:VEVENT\nEND:VCALENDAR\n";
+        let out = with_organizer(ics, "me@example.org");
+        assert_eq!(parse_invitation(&out).unwrap().organizer.unwrap().email, "me@example.org");
+        assert!(out.contains("BEGIN:VEVENT\nORGANIZER:mailto:me@example.org\nUID:u"));
+        assert_eq!(with_organizer(&out, "other@example.org"), out);
+        let crlf = with_organizer(&ics.replace('\n', "\r\n"), "me@example.org");
+        assert!(crlf.contains("BEGIN:VEVENT\r\nORGANIZER:mailto:me@example.org\r\n"));
     }
 
     #[test]

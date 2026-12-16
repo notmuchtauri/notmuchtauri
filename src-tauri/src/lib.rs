@@ -277,9 +277,27 @@ async fn send_ics_email(
     ics_content: &str,
     sentfolder: &str,
 ) -> Result<(), String> {
-    MSMTPWrapper::send_ics_email(to_addresses, subject, body, ics_content, sentfolder)
-        .await
-        .map_err(|e| e.to_string())
+    // Sent from the default account (the From header was a placeholder before),
+    // which is also the event's organizer.
+    let config = config::ConfigManager::load().map_err(|e| e.to_string())?;
+    let accounts = config.accounts.unwrap_or_default();
+    let account = accounts
+        .iter()
+        .find(|a| a.is_default == Some(true))
+        .or_else(|| accounts.first())
+        .filter(|a| !a.email.is_empty())
+        .ok_or("Aucun compte configuré pour envoyer l'invitation")?;
+    let ics = ics::with_organizer(ics_content, &account.email);
+    MSMTPWrapper::send_ics_email(
+        to_addresses,
+        subject,
+        body,
+        &ics,
+        &account.email,
+        Some(account.id.clone()),
+        account.sent_folder.as_deref().unwrap_or(sentfolder),
+    )
+    .await
 }
 
 /*
