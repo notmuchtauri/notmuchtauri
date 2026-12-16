@@ -32,9 +32,14 @@ fn get_config() -> Result<AppConfig, String> {
 }
 
 #[tauri::command]
-fn save_config(config: AppConfig) -> Result<(), String> {
+fn save_config(mut config: AppConfig) -> Result<(), String> {
     for rule in config.rules.iter().flatten() {
         rules::validate(rule)?;
+    }
+    // Favorite lists are changed from the Listes panel: a config without them
+    // (the Settings window) keeps the stored ones.
+    if config.favorite_lists.is_none() {
+        config.favorite_lists = ConfigManager::load().ok().and_then(|c| c.favorite_lists);
     }
     ConfigManager::save(&config).map_err(|e| e.to_string())
 }
@@ -616,6 +621,21 @@ async fn mailing_lists() -> Result<Vec<mailing_lists::MailingList>, String> {
         .map_err(|e| e.to_string())?
 }
 
+/// Pins a list at the top of the Listes panel, or unpins it; returns the favorites.
+#[tauri::command]
+fn set_list_favorite(tag: String, favorite: bool) -> Result<Vec<String>, String> {
+    mailing_lists::validate_tag(&tag)?;
+    let mut result = Ok(());
+    let config = ConfigManager::update(|c| {
+        let mut favorites = c.favorite_lists.take().unwrap_or_default();
+        result = mailing_lists::set_favorite(&mut favorites, &tag, favorite);
+        c.favorite_lists = Some(favorites);
+    })
+    .map_err(|e| e.to_string())?;
+    result?;
+    Ok(config.favorite_lists.unwrap_or_default())
+}
+
 /// Marks every message of a list as read; returns how many were unread.
 #[tauri::command]
 async fn mark_list_read(tag: String) -> Result<u64, String> {
@@ -760,6 +780,7 @@ pub fn run() {
             suggest_thread_actions,
             summarize_threads,
             mailing_lists,
+            set_list_favorite,
             natural_search,
             translate_message,
             outbox_list,

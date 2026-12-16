@@ -62,6 +62,7 @@ export interface AppConfig {
   rules?: TagRule[];
   notifications?: boolean;
   translate_language?: string | null;
+  favorite_lists?: string[] | null;
 }
 
   export interface SearchResult {
