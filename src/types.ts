@@ -37,7 +37,7 @@ export interface LlmConfig {
   model: string;
 }
 
-export interface ShortcuConfig {
+export interface ShortcutConfig {
    shortcut: string,
    text: string
 }
@@ -58,7 +58,7 @@ export interface AppConfig {
   lthostport?: string
   calendaremail?: string | null
   llm: LlmConfig | null;  
-  shortcuts: ShortcuConfig[];
+  shortcuts: ShortcutConfig[];
 }
 
   export interface SearchResult {

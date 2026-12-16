@@ -16,7 +16,7 @@ pub struct AccountConfig {
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct ShortcuConfig {
+pub struct ShortcutConfig {
     pub shortcut: String,
     pub text: String
 }
@@ -40,7 +40,7 @@ pub struct AppConfig {
     pub lthostport: Option<String>,
     pub calendaremail: Option<String>,
     pub llm: Option<LlmConfig>,
-    pub shortcuts: Option<Vec<ShortcuConfig>>
+    pub shortcuts: Option<Vec<ShortcutConfig>>
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]

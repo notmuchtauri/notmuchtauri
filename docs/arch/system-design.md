@@ -39,7 +39,7 @@ notmuch        msmtp            LLM API    IMAP IDLE
 |--------|---------|------|
 | `notmuch` | `notmuch.rs` | Wrapper autour du binaire `notmuch`. Parse le JSON de sortie en structs typés Rust. Gestion des threads, pièces jointes, tags, adresses. |
 | `msmtp` | `msmtp.rs` | Construction du message RFC MIME via la crate `lettre`, envoi via le binaire `msmtp`, file d'attente Outbox (daemon tokio), insertion dans notmuch après envoi. |
-| `config` | `config.rs` | Lecture/écriture de `~/.config/notmuchtauri/config.json`. Expansion `~/`. Structures : `AppConfig`, `AccountConfig`, `MaildirStoreConfig`, `LlmConfig`, `ShortcuConfig`. |
+| `config` | `config.rs` | Lecture/écriture de `~/.config/notmuchtauri/config.json`. Expansion `~/`. Structures : `AppConfig`, `AccountConfig`, `MaildirStoreConfig`, `LlmConfig`, `ShortcutConfig`. |
 | `folder_scan` | `folder_scan.rs` | Détection récursive des répertoires Maildir (présence de `cur/`, `new/`, `tmp/`). Produit un arbre `FolderNode`. |
 | `llm` | `llm.rs` | Appel HTTP vers une API compatible OpenAI (`/chat/completions`). Utilise `tauri_plugin_http::reqwest`. Modèle, URL, clé API configurables par l'utilisateur. |
 | `idle` | `idle.rs` | Démon IMAP IDLE par compte. **Parse directement `~/.mbsyncrc`** (indépendamment de `ConfigManager`). Lance `mbsync` + `notmuch new` à chaque notification, puis émet l'événement Tauri `mail-sync-done`. |
@@ -55,8 +55,8 @@ notmuch        msmtp            LLM API    IMAP IDLE
 Vue: search() --invoke("search_messages", {query, limit, sort, offset})--> Rust
   Rust: NotMuchWrapper::search()
     ├─ notmuch count <query>              → total pour la pagination
-    └─ notmuch search --format=json ...  → Vec<MessagElement>
-  Rust: map MessagElement → Message (struct simplifié)
+    └─ notmuch search --format=json ...  → Vec<MessageElement>
+  Rust: map MessageElement → Message (struct simplifié)
   Rust: SearchResult { messages, total } --> Vue
 Vue: affiche liste paginée (pageSize configurable, défaut 1000)
 ```
@@ -67,7 +67,7 @@ path:"<relativePath>/**"  [+ query utilisateur]
 ```
 La recherche applique toujours un filtre `path:` sur le dossier courant sélectionné.
 
-> ⚠️ **Dette T-01/T-02** : `is_read` et `has_attachments` sont actuellement codés en dur à `false`. `is_read` doit être dérivé de l'absence du tag `unread` dans `MessagElement.tags`. `has_attachments` nécessite un appel `notmuch show` supplémentaire ou l'analyse des parts MIME.
+> ⚠️ **Dette T-01/T-02** : `is_read` et `has_attachments` sont actuellement codés en dur à `false`. `is_read` doit être dérivé de l'absence du tag `unread` dans `MessageElement.tags`. `has_attachments` nécessite un appel `notmuch show` supplémentaire ou l'analyse des parts MIME.
 
 ### 3.2 Affichage du Thread (`notmuch show`)
 
@@ -152,7 +152,7 @@ La configuration est lue/écrite dans `~/.config/notmuchtauri/config.json` via `
 | `notmuch_config_path` | `String?` | `~/.notmuch-config` | Chemin config notmuch |
 | `lthostport` | `String?` | `null` | Hôte:port LanguageTool local |
 | `calendaremail` | `String?` | *(à corriger — voir T-06)* | Email pour invitations ICS |
-| `shortcuts` | `ShortcuConfig[]?` | `null` | Raccourcis clavier → texte |
+| `shortcuts` | `ShortcutConfig[]?` | `null` | Raccourcis clavier → texte |
 | `rmtmmail` | `String?` | `null` | Adresse email RTM (Remember The Milk) |
 
 ---
