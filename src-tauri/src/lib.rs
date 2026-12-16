@@ -319,16 +319,21 @@ async fn ask_llm(
         .map_err(|e| e.to_string())
 }
 
-/// Three short replies to an email, suggested by the configured LLM (on demand).
-/// The API key is read here, never sent by the frontend.
-#[tauri::command]
-async fn suggest_quick_replies(context: String) -> Result<Vec<String>, String> {
+/// URL, key and model of the configured LLM, read on the backend side.
+fn llm_settings() -> Result<(String, String, String), String> {
     let config = config::ConfigManager::load().map_err(|e| e.to_string())?;
     let llm = config.llm.ok_or("Aucun modèle d'IA configuré (Paramètres).")?;
     let (Some(url), Some(model)) = (llm.api_url.filter(|u| !u.is_empty()), llm.model.filter(|m| !m.is_empty())) else {
         return Err("Configuration de l'IA incomplète (URL ou modèle).".to_string());
     };
-    let key = llm.api_key.unwrap_or_default();
+    Ok((url, llm.api_key.unwrap_or_default(), model))
+}
+
+/// Three short replies to an email, suggested by the configured LLM (on demand).
+/// The API key is read here, never sent by the frontend.
+#[tauri::command]
+async fn suggest_quick_replies(context: String) -> Result<Vec<String>, String> {
+    let (url, key, model) = llm_settings()?;
     // Keep the request small: the latest message is enough for a short reply.
     let context: String = context.chars().take(8000).collect();
     let answer = llm::LLMWrapper::chat(
@@ -341,6 +346,38 @@ async fn suggest_quick_replies(context: String) -> Result<Vec<String>, String> {
     )
     .await?;
     llm::string_list(&llm::extract_json(&answer)?, "replies", 3)
+}
+
+/// Tags, an RTM task and a calendar event suggested by the LLM for a thread
+/// (on demand); each suggestion is applied only when the user confirms it.
+#[tauri::command]
+async fn suggest_thread_actions(
+    context: String,
+    today: String,
+    current_tags: Vec<String>,
+) -> Result<llm::ThreadSuggestions, String> {
+    let (url, key, model) = llm_settings()?;
+    // The user's own tags (automatic `lists/…` tags excluded).
+    let known: Vec<String> = std::process::Command::new("notmuch")
+        .args(["search", "--output=tags", "*"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).lines().map(str::to_string).collect::<Vec<_>>())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|t| !t.starts_with("lists/") && !t.is_empty())
+        .take(200)
+        .collect();
+    let context: String = context.chars().take(12000).collect();
+    let answer = llm::LLMWrapper::chat(
+        &llm::thread_suggestions_system(&today, &known),
+        &format!("Fil d'e-mails :\n---\n{context}\n---"),
+        &url,
+        &key,
+        model,
+        0.2,
+    )
+    .await?;
+    Ok(llm::parse_thread_suggestions(&llm::extract_json(&answer)?, &known, &current_tags))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -376,6 +413,7 @@ pub fn run() {
             default_dialog_dir,
             reply_to_invitation,
             suggest_quick_replies,
+            suggest_thread_actions,
             modify_message_tag,
             modify_thread_tag,
             send_email,

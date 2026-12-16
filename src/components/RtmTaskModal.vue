@@ -115,6 +115,8 @@ import type { MessageDto, AppConfig } from '../types'
 const props = defineProps({
   isOpen: Boolean,
   message: Object as PropType<MessageDto | null>,
+  /** Valeurs proposées (ex. suggestion de l'IA), modifiables avant envoi. */
+  prefill: Object as PropType<{ taskName?: string; due?: string } | null>,
 //   config: Object as PropType<AppConfig | null>
 })
 
@@ -148,6 +150,8 @@ watch(() => props.isOpen, (newVal) => {
       // On pré-remplit les notes avec un contexte clair
       notes: `Email original de : ${props.message.from}\nDate : ${props.message.date}\n\n${props.message.textBody || '(Message HTML uniquement)'}`
     }
+    if (props.prefill?.taskName) form.value.taskName = props.prefill.taskName
+    if (props.prefill?.due) form.value.due = props.prefill.due
   }
 })
 

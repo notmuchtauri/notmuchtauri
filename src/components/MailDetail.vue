@@ -57,7 +57,7 @@ onMounted(async () => {
     <div v-if="loading">Loading message...</div>
     <div v-else-if="error" class="error">{{ error }}</div>
     <div v-else-if="message" class="content">
-      <ThreadView :threads="message" />
+      <ThreadView :threads="message" :thread-id="messageId" />
     </div>
     <div v-else>No message selected</div>
   </div>
