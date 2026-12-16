@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { FolderNode } from '../types';
 
 const props = defineProps<{
@@ -10,8 +10,10 @@ const props = defineProps<{
 const emit = defineEmits(['select'])
 
 // --- Logique d'Expansion ---
-// Rétracté par défaut
-const isExpanded = ref( props.selectedPath?.includes(props.node.path) && props.selectedPath !== props.node.path )
+// Rétracté par défaut, sauf s'il contient le dossier sélectionné.
+const isExpanded = ref(false)
+
+const normalize = (p: string) => p.replace(/\/+$/, '')
 
 // Vérifie si le dossier a des sous-dossiers
 const hasChildren = computed(() => {
@@ -19,9 +21,21 @@ const hasChildren = computed(() => {
 })
 
 const isSelected = computed(() => {
-  console.error("Comparing selectedPath:", props.selectedPath, "with node path1:", props.node.path); 
-  return props.selectedPath === props.node.path
+  return !!props.selectedPath && normalize(props.selectedPath) === normalize(props.node.path)
 })
+
+// Le dossier sélectionné peut être défini après le rendu de l'arbre (initApp) :
+// on ouvre les ancêtres à chaque changement, sans jamais refermer un dossier.
+watch(
+  () => props.selectedPath,
+  (selected) => {
+    if (selected && hasChildren.value
+        && normalize(selected).startsWith(normalize(props.node.path) + '/')) {
+      isExpanded.value = true
+    }
+  },
+  { immediate: true }
+)
 
 // Ouvre ou ferme le dossier au clic sur la flèche
 const toggleExpand = () => {
