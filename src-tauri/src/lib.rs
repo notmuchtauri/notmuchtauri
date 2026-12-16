@@ -8,6 +8,8 @@ mod msmtp;
 mod notmuch;
 mod idle;
 mod mbsync_config;
+#[cfg(test)]
+mod test_support;
 use config::{AppConfig, ConfigManager};
 use folder_scan::{FolderNode,FolderScanner};
 use msmtp::{EmailPayload, MSMTPWrapper};
