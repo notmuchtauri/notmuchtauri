@@ -20,7 +20,6 @@
     "@tiptap/pm": "^3.27.1",
     "@tiptap/starter-kit": "^3.27.1",
     "@tiptap/vue-3": "^3.27.1",
-    "@vueup/vue-quill": "^1.0.0-beta.11",
     "dompurify": "^3.4.11",
     "marked": "^18.0.5",
     "vue": "^3.5.13"
