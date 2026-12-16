@@ -211,6 +211,48 @@ impl MSMTPWrapper {
         Ok(())
     }
 
+    /// iTIP reply to an invitation: multipart/alternative with a short text and an
+    /// inline `text/calendar; method=REPLY` part (what Zimbra and Outlook send).
+    pub fn send_ics_reply(
+        from: &str,
+        to: &str,
+        in_reply_to: &str,
+        subject: &str,
+        body: &str,
+        ics: &str,
+        account: Option<String>,
+        sent_folder: &str,
+    ) -> Result<bool, String> {
+        use lettre::message::header::ContentType;
+        let email = Message::builder()
+            .from(from.parse().map_err(|e| format!("'From' invalide ({from}): {e}"))?)
+            .to(to.parse().map_err(|e| format!("Organisateur invalide ({to}): {e}"))?)
+            .in_reply_to(format!("<{in_reply_to}>"))
+            .subject(subject)
+            .multipart(
+                MultiPart::alternative()
+                    .singlepart(SinglePart::plain(body.to_string()))
+                    .singlepart(
+                        SinglePart::builder()
+                            .header(
+                                ContentType::parse("text/calendar; method=REPLY; charset=UTF-8")
+                                    .map_err(|e| e.to_string())?,
+                            )
+                            .body(ics.to_string()),
+                    ),
+            )
+            .map_err(|e| format!("Erreur de construction de la réponse: {e}"))?;
+        let bytes = email.formatted();
+        let sent = MSMTPWrapper::send_raw_email(&bytes, account);
+        let tags: &[&str] = if sent {
+            &["+sent", "-unread", "-new"]
+        } else {
+            &["+outbox", "-unread", "-sent", "-new"]
+        };
+        MSMTPWrapper::insert_to_notmuch(&bytes, sent_folder, tags);
+        Ok(sent)
+    }
+
     pub async fn send_ics_email(
         to_addresses: Vec<String>,
         subject: &str,

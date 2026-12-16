@@ -26,6 +26,14 @@ pub struct ThreadDto {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct InvitationDto {
+    pub part_id: u32,
+    #[serde(flatten)]
+    pub invitation: crate::ics::Invitation,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MessageDto {
     pub id: String,
     pub subject: String,
@@ -43,6 +51,8 @@ pub struct MessageDto {
     // Les pièces jointes et images
     pub inline_images: Vec<AttachmentDto>,
     pub attachments: Vec<AttachmentDto>,
+    /// First calendar part (text/calendar), parsed for the invitation card.
+    pub invitation: Option<InvitationDto>,
 
     // La hiérarchie (Récursion)
     pub replies: Vec<MessageDto>,
@@ -592,7 +602,12 @@ fn convert_node_to_dto(node: &ThreadNode) -> MessageDto {
     // Deux lectures du même arbre MIME : vue HTML (préfère text/html dans les
     // multipart/alternative) et vue texte (préfère text/plain). La première
     // collecte aussi images inline et pièces jointes.
-    let mut collect = Collect { inline_images: &mut inline_images, attachments: &mut attachments };
+    let mut invitations = Vec::new();
+    let mut collect = Collect {
+        inline_images: &mut inline_images,
+        attachments: &mut attachments,
+        invitations: &mut invitations,
+    };
     let html_view = extract_body(body_parts, BodyView::Html, Some(&mut collect));
     let text_view = extract_body(body_parts, BodyView::Text, None);
 
@@ -614,6 +629,7 @@ fn convert_node_to_dto(node: &ThreadNode) -> MessageDto {
 
         inline_images,
         attachments,
+        invitation: invitations.into_iter().next(),
         replies: replies_dto,
     }
 }
@@ -636,6 +652,7 @@ enum BodyView {
 struct Collect<'a> {
     inline_images: &'a mut Vec<AttachmentDto>,
     attachments: &'a mut Vec<AttachmentDto>,
+    invitations: &'a mut Vec<InvitationDto>,
 }
 
 fn extract_body(parts: &[Value], view: BodyView, mut collect: Option<&mut Collect>) -> Vec<Piece> {
@@ -672,8 +689,13 @@ fn extract_parts(part: &Value, view: BodyView, pieces: &mut Vec<Piece>, mut coll
         }
     }
 
-    // 2. Image inline / 3. pièce jointe
+    // 2. Image inline / 3. pièce jointe / invitation d'agenda
     if let Some(c) = collect.as_deref_mut() {
+        if content_type == "text/calendar" {
+            if let Some(invitation) = text.and_then(crate::ics::parse_invitation) {
+                c.invitations.push(InvitationDto { part_id, invitation });
+            }
+        }
         if content_id.is_some() && content_type.starts_with("image/") {
             c.inline_images.push(AttachmentDto {
                 part_id,

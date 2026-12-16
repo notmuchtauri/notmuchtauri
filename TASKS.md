@@ -142,7 +142,7 @@ Ce fichier suit l'avancement du développement. Chaque tâche doit être validé
   - Suggestions dès 2 caractères ; minuterie par champ (À / Cc / Cci) ; gestion d'erreur (plus d'indicateur bloqué).
   - Plusieurs adresses par virgule, point-virgule ou collage ; adresse complète conservée en quittant le champ ; retirer une pastille la retire aussi de l'envoi.
   - Tests Rust avec un faux notmuch.
-- [ ] **Tâche 18 : Répondre aux invitations d'agenda** — `feat/ics-reply`
+- [x] **Tâche 18 : Répondre aux invitations d'agenda** — `feat/ics-reply`
   - Détecter une invitation reçue (`text/calendar`, `METHOD:REQUEST`) et afficher une carte : titre, date, lieu, organisateur.
   - Boutons Accepter / Peut-être / Refuser : envoi d'un `METHOD:REPLY` (même `UID`, `PARTSTAT`) à l'organisateur via msmtp.
   - Parsing ICS en Rust, testé (fuseaux horaires, journées entières).

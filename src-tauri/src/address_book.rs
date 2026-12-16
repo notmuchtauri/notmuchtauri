@@ -39,7 +39,7 @@ pub fn cache_path() -> Option<PathBuf> {
 }
 
 /// The user's own addresses, from notmuch's configuration.
-fn own_addresses() -> Vec<String> {
+pub(crate) fn own_addresses() -> Vec<String> {
     ["user.primary_email", "user.other_email"]
         .iter()
         .filter_map(|key| Command::new("notmuch").args(["config", "get", key]).output().ok())

@@ -10,6 +10,7 @@ mod idle;
 mod mbsync_config;
 mod attachments;
 mod address_book;
+mod ics;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -208,6 +209,66 @@ async fn lookup_address(query: String, limit: usize) -> Result<Vec<AddressMatch>
     Ok(matches)
 }
 
+/// Answers a calendar invitation (accept / tentative / decline): sends an iTIP
+/// REPLY to the organizer from the invited account and tags the message.
+/// Returns false when the reply was queued in the outbox (no network).
+#[tauri::command]
+async fn reply_to_invitation(message_id: String, part_id: u32, partstat: ics::PartStat) -> Result<bool, String> {
+    let bytes = NotMuchWrapper::extract_part_bytes(&message_id, part_id)?;
+    let request = String::from_utf8_lossy(&bytes).into_owned();
+    let inv = ics::parse_invitation(&request).ok_or("Invitation illisible")?;
+    let organizer = inv.organizer.clone().ok_or("L'invitation n'indique pas d'organisateur")?;
+
+    // The user's addresses: configured accounts (default first), then notmuch's.
+    let config = config::ConfigManager::load().map_err(|e| e.to_string())?;
+    let mut accounts = config.accounts.clone().unwrap_or_default();
+    accounts.sort_by_key(|a| a.is_default != Some(true));
+    let mut own: Vec<String> = accounts.iter().map(|a| a.email.clone()).filter(|e| !e.is_empty()).collect();
+    own.extend(address_book::own_addresses());
+    let attendee = ics::pick_attendee(&inv, &own).ok_or("Aucune adresse configurée pour répondre")?;
+    let account = accounts
+        .iter()
+        .find(|a| a.email.eq_ignore_ascii_case(&attendee))
+        .or_else(|| accounts.first());
+    let name = inv
+        .attendees
+        .iter()
+        .find(|a| a.email.eq_ignore_ascii_case(&attendee))
+        .and_then(|a| a.name.clone());
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let reply = ics::build_reply(&request, &attendee, name.as_deref(), partstat, &ics::utc_stamp(now))?;
+    let who = name.clone().unwrap_or_else(|| attendee.clone());
+    let verb = match partstat {
+        ics::PartStat::Accepted => "a accepté",
+        ics::PartStat::Tentative => "a accepté provisoirement",
+        ics::PartStat::Declined => "a refusé",
+    };
+    let from = match &name {
+        Some(n) => format!("\"{}\" <{}>", n.replace('"', "'"), attendee),
+        None => attendee.clone(),
+    };
+    let sent = MSMTPWrapper::send_ics_reply(
+        &from,
+        &organizer.email,
+        &message_id,
+        &format!("{}: {}", partstat.label(), inv.summary),
+        &format!("{who} {verb} votre invitation : {}", inv.summary),
+        &reply,
+        account.map(|a| a.id.clone()),
+        account.and_then(|a| a.sent_folder.as_deref()).unwrap_or("Sent"),
+    )?;
+
+    for p in [ics::PartStat::Accepted, ics::PartStat::Tentative, ics::PartStat::Declined] {
+        let action = if p == partstat { "add" } else { "remove" };
+        NotMuchWrapper::modify_message_tag(&message_id, p.tag(), action)?;
+    }
+    Ok(sent)
+}
+
 #[tauri::command]
 async fn send_ics_email(
     to_addresses: Vec<String>,
@@ -271,6 +332,7 @@ pub fn run() {
             open_message_part,
             get_message_part_bytes,
             default_dialog_dir,
+            reply_to_invitation,
             modify_message_tag,
             modify_thread_tag,
             send_email,
