@@ -56,7 +56,7 @@ export interface AppConfig {
   default_sent_folder:string,
   rmtmmail?: string
   lthostport?: string
-  calendaremail:string
+  calendaremail?: string | null
   llm: LlmConfig | null;  
   shortcuts: ShortcuConfig[];
 }

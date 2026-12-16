@@ -156,6 +156,9 @@ const close = () => {
 
 const submitTask = async () => {
   if (!config()?.rmtmmail) return
+  const accounts = config()?.accounts ?? []
+  const sender = (accounts.find(a => a.is_default) ?? accounts[0])?.email
+  if (!sender) return
 
   isSending.value = true
 
@@ -180,7 +183,7 @@ const submitTask = async () => {
     // 2. Envoi du mail via Tauri (à créer côté Rust si pas déjà fait)
 
         const payload = {
-      from:'barais@irisa.fr',
+      from: sender,
       to:  [config().rmtmmail],
       cc:[],
       bcc:[],
