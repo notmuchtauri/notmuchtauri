@@ -208,6 +208,8 @@
 
         <!-- Contenu (HTML prioritaire, sinon Texte) -->
         <!--<div v-if="message.htmlBody" class="email-body prose max-w-none text-sm" v-html="message.htmlBody"></div>-->
+        <InvitationCard v-if="message.invitation" :invitation="message.invitation" :message-id="message.id"
+          :tags="message.tags" @answered="onInvitationAnswered" />
         <div v-if="processedHtml" class="email-body prose max-w-none text-sm" v-html="processedHtml"></div>
 
         <pre v-else-if="message.textBody"
@@ -330,6 +332,7 @@ import { defaultSavePath } from '../utils/dialogDir'
 import RtmTaskModal from './RtmTaskModal.vue'
 import IcsEventModal from './IcsEventModal.vue'
 import PdfViewerModal from './PdfViewerModal.vue'
+import InvitationCard from './InvitationCard.vue'
 
 const props = defineProps({
   message: {
@@ -373,6 +376,12 @@ const isExpanded = ref(
   || props.message.id === latestMessageId.value
   || props.message.tags.includes('unread')
 )
+
+// Garde les tags affichés en phase avec la réponse envoyée.
+const onInvitationAnswered = (partstat: 'ACCEPTED' | 'TENTATIVE' | 'DECLINED') => {
+  const tag = `invitation-${partstat.toLowerCase()}`
+  props.message.tags = [...props.message.tags.filter(t => !t.startsWith('invitation-')), tag]
+}
 
 const toggle = () => {
   isExpanded.value = !isExpanded.value

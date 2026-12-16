@@ -115,6 +115,7 @@ export interface MessageDto {
   attachments: AttachmentDto[];
   replies: MessageDto[];
     tags: string[];
+  invitation?: InvitationDto | null;
 
 }
 
@@ -178,4 +179,35 @@ export interface CopilotSelection {
   text: string
   /** Where the selection lives, for replacing it with the answer (owned by the parent). */
   target?: unknown
+}
+
+export interface IcsPerson {
+  email: string;
+  name: string | null;
+  partstat: string | null;
+}
+
+export interface IcsTime {
+  /** `2026-12-18` or `2026-12-18T16:00:00`, wall time in `tzid`. */
+  local: string;
+  allDay: boolean;
+  utc: boolean;
+  tzid: string | null;
+}
+
+/** Calendar part of a message (text/calendar), parsed by the backend. */
+export interface InvitationDto {
+  partId: number;
+  method: string;
+  uid: string;
+  summary: string;
+  location: string | null;
+  description: string | null;
+  start: IcsTime | null;
+  end: IcsTime | null;
+  organizer: IcsPerson | null;
+  attendees: IcsPerson[];
+  recurring: boolean;
+  sequence: number;
+  status: string | null;
 }
