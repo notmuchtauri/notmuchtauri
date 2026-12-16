@@ -292,6 +292,7 @@
 import { ref, reactive, onMounted, onUnmounted, nextTick } from 'vue'
 import { invoke } from '@tauri-apps/api/core' // Tauri v2
 import { open } from '@tauri-apps/plugin-dialog' // API native pour ouvrir l'explorateur de fichiers
+import { defaultDialogDir } from '../utils/dialogDir'
 
 import { useEditor, EditorContent } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
@@ -652,6 +653,7 @@ const addAttachments = async () => {
     // Ouvre la fenêtre système native de sélection de fichiers
     const selected = await open({
       multiple: true,
+      defaultPath: (await defaultDialogDir()) ?? undefined,
       title: 'Sélectionnez des pièces jointes',
     })
 

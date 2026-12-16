@@ -326,6 +326,7 @@ import { ref, computed, PropType, onMounted, watch, nextTick, inject } from 'vue
 import type { AttachmentDto, MessageDto,AppConfig } from '../types' // Ajustez le chemin
 import { invoke } from '@tauri-apps/api/core'
 import { save } from '@tauri-apps/plugin-dialog' // ou '@tauri-apps/api/dialog' (v1)
+import { defaultSavePath } from '../utils/dialogDir'
 import RtmTaskModal from './RtmTaskModal.vue'
 import IcsEventModal from './IcsEventModal.vue'
 import PdfViewerModal from './PdfViewerModal.vue'
@@ -421,7 +422,7 @@ const downloadAttachment = async (att: AttachmentDto) => {
   try {
     // 1. Ouvrir la boîte de dialogue de sauvegarde native
     const filePath = await save({
-      defaultPath: att.filename,
+      defaultPath: await defaultSavePath(att.filename),
       title: 'Enregistrer la pièce jointe'
     })
 
