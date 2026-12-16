@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, provide, computed, nextTick } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import type { Message, FolderNode, AppConfig, MessageDto, SearchResult, ThreadDto } from "./types";
+import type { Message, FolderNode, AppConfig, MessageDto, SearchResult, ThreadDto, Mailto } from "./types";
 import ShortcutsHelp from "./components/ShortcutsHelp.vue";
 import InboxSummary from "./components/InboxSummary.vue";
+import MailingLists from "./components/MailingLists.vue";
 import { useKeyboardShortcuts } from "./composables/useKeyboardShortcuts";
 import MailDetail from "./components/MailDetail.vue";
 import FolderTree from "./components/FolderTree.vue";
@@ -189,7 +190,38 @@ function selectMessage(id: string) {
 }
 
 
+// --- Listes de diffusion ---
+const selectedListTag = ref<string | null>(null);
+const listsRefreshKey = ref(0);
+
+function onListSelected(tag: string) {
+  selectedListTag.value = tag;
+  currentPath.value = null;
+  searchQuery.value = `tag:"${tag}"`;
+  searchResetPage();
+}
+
+function onListChanged(tag: string) {
+  if (selectedListTag.value === tag) search();
+}
+
+function openComposePrefilled(mailto: Mailto) {
+  const newId = crypto.randomUUID();
+  openTabs.value.push({
+    id: newId,
+    replyMode: 'new',
+    type: 'COMPOSE',
+    title: `Nouveau message`,
+    originalMessageId: '',
+    isHtml: true,
+    message: null,
+    prefill: mailto,
+  });
+  activeTabId.value = newId;
+}
+
 function onFolderSelected(path: string) {
+  selectedListTag.value = null;
   currentPath.value = path;
   currentPage.value=1
   search();
@@ -203,6 +235,7 @@ onMounted(async () => {
 
    // 2. Écoute l'événement émis par Rust
   unlistenMailSync = await listen("mail-synced", (accountName) => {
+    listsRefreshKey.value++;
     console.error("📨 Événement mail-synced reçu depuis Rust ! Lancement de la recherche...", accountName.payload,config.value?.maildir_stores);    
     config.value?.maildir_stores?.filter(acc => acc.accountname === accountName.payload).forEach(acc => {
       console.error(`📨 Synchronisation terminée pour le compte ${acc.name} : ${acc.accountname} (${acc.path})`);
@@ -230,6 +263,8 @@ interface Tab {
   initialText?: string
   /** Fils non lus figés à l'ouverture d'un onglet de résumé IA. */
   summaryThreads?: Message[]
+  /** Nouveau message pré-rempli (ex. désinscription d'une liste). */
+  prefill?: Mailto
 }
 
 const openTabs = ref<Tab[]>([]);
@@ -648,6 +683,8 @@ async function scrollToSelectedMessage() {
 
         <div class="flex-1 overflow-y-auto">
           <FolderTree :nodes="folderTree" :selected-path="currentPath" @folder-selected="onFolderSelected" />
+          <MailingLists :selected-tag="selectedListTag" :refresh-key="listsRefreshKey"
+            @select="onListSelected" @changed="onListChanged" @compose="openComposePrefilled" />
           <div v-if="isScanning" class="p-4 text-center text-xs text-gray-500">Scanning folders...</div>
           <div v-else-if="error" class="p-4 text-center text-xs text-red-500">{{ error }}</div>
         </div>
@@ -866,6 +903,7 @@ async function scrollToSelectedMessage() {
               :message="tab.message" 
               :reply-mode="tab.replyMode"
               :initial-text="tab.initialText"
+              :prefill="tab.prefill"
               :isHtml="tab.isHtml" 
               :message-id="tab.originalMessageId!" 
               :tabs-id="tab.id" 

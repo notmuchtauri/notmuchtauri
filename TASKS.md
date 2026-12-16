@@ -158,7 +158,7 @@ Ce fichier suit l'avancement du développement. Chaque tâche doit être validé
 
 > Ordre conseillé : 22 → 23 → 24 (la sourdine s'appuie sur le moteur de règles) ; 25 à 28 sont indépendantes. Toute action de masse (marquer lu, appliquer une règle à l'existant, se désabonner) est confirmée avant exécution.
 
-- [ ] **Tâche 22 : Vue des listes de diffusion** — `feat/mailing-lists-view`
+- [x] **Tâche 22 : Vue des listes de diffusion** — `feat/mailing-lists-view`
   - Section « Listes » dans la barre latérale : une entrée par tag `lists/…` avec son nombre de non-lus (un seul appel `notmuch count --batch`), rafraîchie après chaque synchronisation.
   - Un clic affiche la liste ; « Tout marquer lu » par liste, après confirmation.
   - Désabonnement via l'en-tête `List-Unsubscribe` : en un clic si la liste le permet (RFC 8058, `List-Unsubscribe-Post`), sinon message de désinscription pré-rempli à vérifier et envoyer soi-même ; toujours après confirmation.

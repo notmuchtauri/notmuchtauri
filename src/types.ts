@@ -218,3 +218,22 @@ export interface ThreadSuggestions {
   task: { title: string; due: string | null } | null;
   event: { summary: string; start: string; end: string | null; location: string | null } | null;
 }
+
+export interface MailingList {
+  tag: string
+  name: string
+  unread: number
+  total: number
+}
+
+export interface Mailto {
+  to: string
+  subject: string
+  body: string
+}
+
+export interface UnsubscribeInfo {
+  oneClick: string | null
+  mailto: Mailto | null
+  web: string | null
+}
