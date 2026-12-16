@@ -21,7 +21,8 @@ fn webview() -> WebviewWindow<MockRuntime> {
         .invoke_handler(tauri::generate_handler![
             crate::get_config,
             crate::save_config,
-            crate::search_messages
+            crate::search_messages,
+            crate::get_message_part_bytes
         ])
         .build(mock_context(noop_assets()))
         .expect("failed to build mock app");
@@ -142,4 +143,32 @@ fn search_messages_reports_notmuch_failure() {
     let err = invoke(&webview(), "search_messages", json!({ "query": "*" })).unwrap_err();
     let msg = err.as_str().unwrap();
     assert!(msg.contains("notmuch search failed") && msg.contains("database locked"), "{msg}");
+}
+
+#[cfg(unix)]
+#[test]
+fn get_message_part_bytes_returns_raw_binary() {
+    let mut env = isolated_home("ipc-part-bytes");
+    // Non-UTF-8 bytes must survive the IPC round trip untouched.
+    fake_notmuch(
+        &mut env,
+        r#"[ "$3" = "--part=3" ] && [ "$4" = "id:m@x" ] && printf '%%PDF-\377\000\001' || exit 1"#,
+    );
+    let body = get_ipc_response(
+        &webview(),
+        InvokeRequest {
+            cmd: "get_message_part_bytes".into(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: "tauri://localhost".parse().unwrap(),
+            body: InvokeBody::Json(json!({ "messageId": "m@x", "partId": 3 })),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        },
+    )
+    .unwrap();
+    match body {
+        tauri::ipc::InvokeResponseBody::Raw(bytes) => assert_eq!(bytes, b"%PDF-\xff\x00\x01"),
+        other => panic!("expected raw bytes, got {other:?}"),
+    }
 }

@@ -133,6 +133,12 @@ fn open_message_part(app: tauri::AppHandle, message_id: &str, part_id: u32, file
         .map_err(|e| format!("Impossible d'ouvrir {}: {}", path.display(), e))
 }
 
+/// Raw bytes of a MIME part, sent without base64 (the frontend gets an ArrayBuffer).
+#[tauri::command]
+fn get_message_part_bytes(message_id: &str, part_id: u32) -> Result<tauri::ipc::Response, String> {
+    NotMuchWrapper::extract_part_bytes(message_id, part_id).map(tauri::ipc::Response::new)
+}
+
 #[tauri::command]
 fn save_message_part(message_id: &str, part_id: u32, output_path: &str) -> Result<(), String> {
     NotMuchWrapper::save_message_part(&message_id, part_id, &output_path).map_err(|e| e.to_string())
@@ -227,6 +233,7 @@ pub fn run() {
             get_message_part,
             save_message_part,
             open_message_part,
+            get_message_part_bytes,
             modify_message_tag,
             modify_thread_tag,
             send_email,

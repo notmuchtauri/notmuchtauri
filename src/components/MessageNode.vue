@@ -216,6 +216,10 @@
 
         <!-- Pièces jointes (si présentes) -->
         <!-- Pièces jointes (si présentes) -->
+        <PdfViewerModal v-if="pdfPreview" :message-id="message.id" :part-id="pdfPreview.partId"
+          :filename="pdfPreview.filename" @close="pdfPreview = null"
+          @open-external="openAttachment(pdfPreview); pdfPreview = null"
+          @save="downloadAttachment(pdfPreview); pdfPreview = null" />
         <div v-if="message.attachments.length > 0" class="mt-6 pt-4 border-t border-gray-100">
           <p class="text-xs font-semibold text-gray-500 mb-2 uppercase tracking-wider">Pièces jointes</p>
 
@@ -224,9 +228,9 @@
               <div class="group flex items-center rounded text-sm transition-colors"
                 :class="downloadingParts.has(att.partId) ? 'bg-blue-50 text-blue-600' : 'bg-gray-100 hover:bg-gray-200 text-gray-700'">
                 <!-- Clic principal : ouvrir avec l'application par défaut -->
-                <button type="button" @click="openAttachment(att)" :disabled="downloadingParts.has(att.partId)"
+                <button type="button" @click="onAttachmentClick(att)" :disabled="downloadingParts.has(att.partId)"
                   class="flex items-center space-x-2 pl-3 pr-2 py-2 cursor-pointer"
-                  title="Ouvrir avec l'application par défaut">
+                  :title="isPdf(att) ? 'Aperçu du PDF' : 'Ouvrir avec l\'application par défaut'">
                   <svg v-if="downloadingParts.has(att.partId)" class="animate-spin w-4 h-4 text-blue-600"
                     xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                     <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
@@ -323,6 +327,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { save } from '@tauri-apps/plugin-dialog' // ou '@tauri-apps/api/dialog' (v1)
 import RtmTaskModal from './RtmTaskModal.vue'
 import IcsEventModal from './IcsEventModal.vue'
+import PdfViewerModal from './PdfViewerModal.vue'
 
 const props = defineProps({
   message: {
@@ -374,6 +379,21 @@ const attachmentErrors = ref<Map<number, string>>(new Map())
 
 // Ouvre la pièce jointe avec l'application par défaut de l'OS.
 // Le backend refuse les types exécutables : l'erreur est affichée sous la pièce jointe.
+const pdfPreview = ref<AttachmentDto | null>(null)
+
+const isPdf = (att: AttachmentDto) =>
+  att.contentType === 'application/pdf' || att.filename.toLowerCase().endsWith('.pdf')
+
+// Clic sur une pièce jointe : aperçu intégré pour les PDF, application de l'OS sinon.
+const onAttachmentClick = (att: AttachmentDto) => {
+  if (isPdf(att)) {
+    attachmentErrors.value.delete(att.partId)
+    pdfPreview.value = att
+  } else {
+    openAttachment(att)
+  }
+}
+
 const openAttachment = async (att: AttachmentDto) => {
   if (downloadingParts.value.has(att.partId)) return
   attachmentErrors.value.delete(att.partId)

@@ -22,6 +22,7 @@
     "@tiptap/vue-3": "^3.27.1",
     "dompurify": "^3.4.11",
     "marked": "^18.0.5",
+    "pdfjs-dist": "^6.5.438",
     "vue": "^3.5.13"
   },
   "devDependencies": {
