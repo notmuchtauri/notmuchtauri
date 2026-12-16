@@ -437,7 +437,7 @@ fn thread_digest(thread_id: &str) -> Option<llm::ThreadDigest> {
         t.roots.iter().for_each(|r| walk(r, &mut all));
     }
     let (_, subject, from, date, text) = all.into_iter().max_by_key(|m| m.0)?;
-    Some(llm::ThreadDigest { id: thread_id.to_string(), subject, from, date, excerpt: llm::shorten(&text, 600) })
+    Some(llm::ThreadDigest { id: thread_id.to_string(), subject, from, date, excerpt: llm::shorten(&text, 400) })
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
