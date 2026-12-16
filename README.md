@@ -221,6 +221,8 @@ Upon first launch (or in your configuration directory), configure the applicatio
   ]
 }
 ```
+A complete template is available in [`config.example.json`](config.example.json). The app reads `config.json` from its working directory (`src-tauri/` in `npm run tauri dev`). **This file contains personal data and API keys: it is git-ignored, never commit it.**
+
 *Note: If you use [Remember The Milk](https://www.rememberthemilk.com/services/email/), put your specific RTM email address in the `rmtmmail` field. Otherwise, leave it blank.*
 
 
