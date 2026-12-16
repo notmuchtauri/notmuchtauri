@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::error::Error;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::mbsync_config;
 
@@ -79,6 +79,24 @@ impl Default for AppConfig {
             shortcuts:None
         }
     }
+}
+
+const APP_DIR: &str = "notmuchtauri";
+const CONFIG_FILE: &str = "config.json";
+
+/// Writes atomically (temp file + rename), owner-only on Unix: the file holds API keys.
+fn write_private(path: &Path, content: &str) -> Result<(), Box<dyn Error>> {
+    let dir = path.parent().ok_or("Invalid config path")?;
+    fs::create_dir_all(dir)?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, content)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
+    }
+    fs::rename(&tmp, path)?;
+    Ok(())
 }
 
 pub struct ConfigManager;
@@ -253,60 +271,40 @@ pub(crate) fn resolve_config_path(custom_path: &Option<String>, default_filename
         (accounts, default_account)
     }
 
-/*    pub fn load() -> Result<AppConfig, Box<dyn Error>> {
-        let config_path = PathBuf::from("config.json");
-        
-        // 1. Charger la config JSON de base (ou prendre celle par défaut)
-        let mut config = if config_path.exists() {
-            let content = fs::read_to_string(&config_path)
-                .map_err(|e| format!("Failed to read config file: {}", e))?;
-            serde_json::from_str(&content)?
-        } else {
-            AppConfig::default()
+    /// `~/.config/notmuchtauri/config.json` on Linux (platform config dir elsewhere).
+    pub fn config_file_path() -> Result<PathBuf, Box<dyn Error>> {
+        dirs::config_dir()
+            .map(|d| d.join(APP_DIR).join(CONFIG_FILE))
+            .ok_or_else(|| "No user configuration directory available".into())
+    }
+
+    /// Reads `path`; if absent, migrates the legacy `config.json` from the working
+    /// directory (copied, never deleted); otherwise returns the defaults.
+    fn read_or_migrate(path: &Path, legacy: &Path) -> Result<AppConfig, Box<dyn Error>> {
+        let read = |p: &Path| -> Result<AppConfig, Box<dyn Error>> {
+            let content = fs::read_to_string(p)
+                .map_err(|e| format!("Failed to read config file {}: {}", p.display(), e))?;
+            Ok(serde_json::from_str(&content)?)
         };
-
-        // 2. Extraire les comptes directement depuis ~/.msmtprc
-        let (msmtp_accounts, default_id) = Self::parse_msmtprc();
-        let mut existing_accounts = config.accounts.unwrap_or_default();
-
-        // 3. Fusionner les comptes MSMPT avec ceux du JSON (pour garder les labels customs)
-        for msmtp_acc in msmtp_accounts {
-            let is_this_default = default_id.as_ref() == Some(&msmtp_acc.id);
-
-            // Si le compte existe déjà dans le JSON, on met juste à jour l'email et l'état par défaut
-            if let Some(existing) = existing_accounts.iter_mut().find(|a| a.id == msmtp_acc.id) {
-                existing.email = msmtp_acc.email;
-                existing.is_default = Some(is_this_default);
-            } else {
-                // Sinon, c'est un nouveau compte trouvé dans msmtp, on l'ajoute
-                let mut new_acc = msmtp_acc.clone();
-                new_acc.is_default = Some(is_this_default);
-                existing_accounts.push(new_acc);
-            }
+        if path.exists() {
+            return read(path);
         }
-
-        // Si aucun compte n'est défini comme par défaut explicitement dans msmtprc,
-        // on assigne le premier par précaution pour le frontend.
-        if !existing_accounts.is_empty() && !existing_accounts.iter().any(|a| a.is_default == Some(true)) {
-            existing_accounts[0].is_default = Some(true);
+        if legacy.exists() {
+            let config = read(legacy)?;
+            write_private(path, &serde_json::to_string_pretty(&config)?)?;
+            eprintln!(
+                "[CONFIG] Migrated {} to {}. The old file can be deleted.",
+                legacy.display(),
+                path.display()
+            );
+            return Ok(config);
         }
-
-        config.accounts = Some(existing_accounts);
-
-        Ok(config)
-    } */
+        Ok(AppConfig::default())
+    }
 
     pub fn load() -> Result<AppConfig, Box<dyn Error>> {
-        let config_path = PathBuf::from("config.json");
-        
         // 1. Charger la config JSON de base
-        let mut config = if config_path.exists() {
-            let content = fs::read_to_string(&config_path)
-                .map_err(|e| format!("Failed to read config file: {}", e))?;
-            serde_json::from_str(&content)?
-        } else {
-            AppConfig::default()
-        };
+        let mut config = Self::read_or_migrate(&Self::config_file_path()?, Path::new(CONFIG_FILE))?;
 
         // 2. Résoudre les chemins des fichiers rc
         let mbsync_path = Self::resolve_config_path(&config.mbsyncrc_path, ".mbsyncrc");
@@ -349,7 +347,52 @@ pub(crate) fn resolve_config_path(custom_path: &Option<String>, default_filename
 
     pub fn save(config: &AppConfig) -> Result<(), Box<dyn Error>> {
         let content = serde_json::to_string_pretty(config)?;
-        fs::write("config.json", content)?;
-        Ok(())
+        write_private(&Self::config_file_path()?, &content)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("notmuchtauri-test-{}-{}", name, std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn defaults_when_no_file() {
+        let d = temp_dir("defaults");
+        let cfg = ConfigManager::read_or_migrate(&d.join("cfg/config.json"), &d.join("legacy.json")).unwrap();
+        assert_eq!(cfg.calendaremail, None);
+        assert!(!d.join("cfg/config.json").exists());
+    }
+
+    #[test]
+    fn migrates_legacy_without_deleting_it() {
+        let d = temp_dir("migrate");
+        let legacy = d.join("legacy.json");
+        fs::write(&legacy, r#"{"rmtmmail":"x@example.org"}"#).unwrap();
+        let target = d.join("cfg/config.json");
+        let cfg = ConfigManager::read_or_migrate(&target, &legacy).unwrap();
+        assert_eq!(cfg.rmtmmail.as_deref(), Some("x@example.org"));
+        assert!(target.exists() && legacy.exists());
+        // New location wins once it exists.
+        fs::write(&legacy, r#"{"rmtmmail":"old@example.org"}"#).unwrap();
+        let cfg = ConfigManager::read_or_migrate(&target, &legacy).unwrap();
+        assert_eq!(cfg.rmtmmail.as_deref(), Some("x@example.org"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn written_file_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = temp_dir("perms");
+        let p = d.join("sub/config.json");
+        write_private(&p, "{}").unwrap();
+        assert_eq!(fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(!p.with_extension("json.tmp").exists());
     }
 }
