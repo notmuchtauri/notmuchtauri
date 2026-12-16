@@ -22,7 +22,8 @@ fn webview() -> WebviewWindow<MockRuntime> {
             crate::get_config,
             crate::save_config,
             crate::search_messages,
-            crate::get_message_part_bytes
+            crate::get_message_part_bytes,
+            crate::send_ics_email
         ])
         .build(mock_context(noop_assets()))
         .expect("failed to build mock app");
@@ -156,4 +157,52 @@ fn get_message_part_bytes_returns_raw_binary() {
         tauri::ipc::InvokeResponseBody::Raw(bytes) => assert_eq!(bytes, b"%PDF-\xff\x00\x01"),
         other => panic!("expected raw bytes, got {other:?}"),
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn send_ics_email_uses_default_account_as_sender_and_organizer() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut env = isolated_home("ipc-send-ics");
+    let wv = webview();
+    let config = json!({
+        "limit": 50,
+        "accounts": [
+            {"id": "perso", "label": "Perso", "email": "me@home.example.org", "sent_folder": "Home/Sent"},
+            {"id": "w", "label": "Work", "email": "me@example.org", "sent_folder": "Work/Sent", "is_default": true}
+        ]
+    });
+    invoke(&wv, "save_config", json!({ "config": config })).unwrap();
+
+    // Fake msmtp records its arguments and the message; fake notmuch accepts `insert`.
+    let out = env.dir.join("msmtp-out");
+    fake_notmuch(&mut env, "cat > /dev/null; exit 0");
+    let exe = env.dir.join("bin").join("msmtp");
+    fs::write(&exe, format!("#!/bin/sh\necho \"$@\" > {0}.args\ncat > {0}.eml\n", out.display())).unwrap();
+    fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let ics = "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:u1\r\nSUMMARY:Point\r\nEND:VEVENT\r\nEND:VCALENDAR";
+    invoke(&wv, "send_ics_email", json!({
+        "toAddresses": ["cal@example.org"], "subject": "Invitation : Point", "body": "Bonjour",
+        "icsContent": ics, "sentfolder": "Sent"
+    }))
+    .unwrap();
+
+    let args = fs::read_to_string(out.with_extension("args")).unwrap();
+    assert_eq!(args.trim(), "-t -a w");
+    let eml = fs::read_to_string(out.with_extension("eml")).unwrap();
+    assert!(eml.contains("From: me@example.org"), "{eml}");
+    assert!(!eml.contains("votre_email"), "{eml}");
+    let ics_b64: String = eml
+        .split("text/calendar")
+        .nth(1)
+        .and_then(|part| part.split("\r\n\r\n").nth(1))
+        .map(|b| b.split("\r\n--").next().unwrap().replace("\r\n", ""))
+        .unwrap_or_default();
+    use base64::Engine as _;
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(ics_b64.trim())
+        .map(|b| String::from_utf8(b).unwrap())
+        .unwrap_or_else(|_| eml.clone());
+    assert!(decoded.contains("ORGANIZER:mailto:me@example.org"), "{decoded}");
 }

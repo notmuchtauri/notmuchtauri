@@ -258,12 +258,13 @@ impl MSMTPWrapper {
         subject: &str,
         body: &str,
         ics_content: &str,
+        from: &str,
+        account: Option<String>,
         sentfolder: &str,
     ) -> Result<(), String> {
         // 1. Démarrer la construction de l'e-mail
-        // Pensez à remplacer "votre_email" par la lecture de l'adresse de l'utilisateur
         let mut builder = Message::builder()
-            .from("votre_email@domaine.com".parse().unwrap())
+            .from(from.parse().map_err(|e| format!("'From' invalide ({from}): {e}"))?)
             .subject(subject);
 
         // Ajouter tous les destinataires (lettre gère "Nom <email@domaine.com>" ou juste "email@domaine.com")
@@ -289,7 +290,7 @@ impl MSMTPWrapper {
             .map_err(|e| format!("Erreur de construction de l'email: {}", e))?;
 
         let email_bytes = email.formatted();
-        let sent_successfully = MSMTPWrapper::send_raw_email(&email_bytes, None);
+        let sent_successfully = MSMTPWrapper::send_raw_email(&email_bytes, account);
         if sent_successfully {
             // 2a. Succès : Sauvegarde dans Sent
             MSMTPWrapper::insert_to_notmuch(
