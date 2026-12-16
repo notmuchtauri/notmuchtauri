@@ -358,6 +358,112 @@ N'invente rien : en cas de doute, null ou liste vide.",
     )
 }
 
+/// One unread thread as sent to the model.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThreadDigest {
+    pub id: String,
+    pub subject: String,
+    pub from: String,
+    pub date: String,
+    pub excerpt: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadSummary {
+    pub id: String,
+    pub summary: String,
+    /// high, normal or low.
+    pub priority: String,
+}
+
+/// Rough text of an HTML body for the prompt: tags, styles and scripts dropped,
+/// common entities decoded, whitespace collapsed.
+pub fn html_to_text(html: &str) -> String {
+    let lower = html.to_lowercase();
+    let mut out = String::with_capacity(html.len() / 2);
+    let mut i = 0;
+    while i < html.len() {
+        if lower[i..].starts_with("<style") || lower[i..].starts_with("<script") {
+            let close = if lower[i..].starts_with("<style") { "</style>" } else { "</script>" };
+            i = lower[i..].find(close).map(|p| i + p + close.len()).unwrap_or(html.len());
+            continue;
+        }
+        let c = html[i..].chars().next().unwrap();
+        if c == '<' {
+            i = html[i..].find('>').map(|p| i + p + 1).unwrap_or(html.len());
+            out.push(' ');
+            continue;
+        }
+        out.push(c);
+        i += c.len_utf8();
+    }
+    let decoded = out
+        .replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&");
+    decoded.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub fn shorten(text: &str, max_chars: usize) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= max_chars {
+        flat
+    } else {
+        flat.chars().take(max_chars).collect::<String>() + "…"
+    }
+}
+
+pub const INBOX_SUMMARY_SYSTEM: &str = "Tu fais le point sur des e-mails non lus. Pour chaque fil, \
+écris UNE phrase courte (20 mots max) qui dit de quoi il s'agit et ce qui est attendu de moi, dans la langue du fil, \
+et une priorité : \"high\" (action ou réponse attendue rapidement, personne qui m'écrit directement, échéance proche), \
+\"normal\", ou \"low\" (newsletter, notification automatique, information sans action). \
+Réponds UNIQUEMENT avec un objet JSON {\"items\": [{\"id\": \"…\", \"summary\": \"…\", \"priority\": \"high|normal|low\"}]} \
+reprenant exactement les id fournis.";
+
+pub fn inbox_summary_prompt(today: &str, threads: &[ThreadDigest]) -> String {
+    let mut out = format!("Nous sommes le {today}.\n");
+    for t in threads {
+        out.push_str(&format!(
+            "\n[id: {}]\nDe : {}\nDate : {}\nObjet : {}\nExtrait : {}\n",
+            t.id, t.from, t.date, t.subject, t.excerpt
+        ));
+    }
+    out
+}
+
+/// Keeps known ids only (once), normalizes priorities, and sorts high → low,
+/// then in the order the threads were given.
+pub fn parse_inbox_summary(answer: &serde_json::Value, ids: &[String]) -> Result<Vec<ThreadSummary>, String> {
+    let items = answer
+        .get("items")
+        .or(Some(answer))
+        .and_then(|v| v.as_array())
+        .ok_or("La réponse de l'IA ne contient pas de liste « items ».")?;
+    let mut out: Vec<ThreadSummary> = Vec::new();
+    for item in items {
+        let id = item.get("id").and_then(|v| v.as_str()).map(|s| s.trim().trim_start_matches("thread:").to_string());
+        let Some(id) = id.filter(|id| ids.contains(id) && !out.iter().any(|o| &o.id == id)) else { continue };
+        let Some(summary) = text_field(item, "summary") else { continue };
+        let priority = match text_field(item, "priority").unwrap_or_default().to_lowercase().as_str() {
+            "high" | "haute" | "élevée" | "urgent" => "high",
+            "low" | "basse" | "faible" => "low",
+            _ => "normal",
+        };
+        out.push(ThreadSummary { id, summary: shorten(&summary, 300), priority: priority.to_string() });
+    }
+    if out.is_empty() {
+        return Err("L'IA n'a résumé aucun des fils demandés.".to_string());
+    }
+    let rank = |p: &str| match p { "high" => 0, "normal" => 1, _ => 2 };
+    let pos = |id: &str| ids.iter().position(|x| x == id).unwrap_or(usize::MAX);
+    out.sort_by_key(|s| (rank(&s.priority), pos(&s.id)));
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -400,6 +506,36 @@ mod tests {
 
         let empty = parse_thread_suggestions(&serde_json::json!({"tags": "x", "task": null, "event": {"summary": "R", "start": "demain"}}), &known, &[]);
         assert_eq!(empty, ThreadSuggestions { tags: vec![], task: None, event: None });
+    }
+
+    #[test]
+    fn html_to_text_drops_markup_styles_and_decodes_entities() {
+        let html = "<html><style>p{color:red}</style><p>Bonjour&nbsp;<b>Bob</b>,</p><script>x()</script><p>A &amp; B &lt;ok&gt;</p></html>";
+        assert_eq!(html_to_text(html), "Bonjour Bob , A & B <ok>");
+        assert_eq!(shorten("un  deux\ntrois", 50), "un deux trois");
+        assert_eq!(shorten("abcdef", 3), "abc…");
+    }
+
+    #[test]
+    fn inbox_summary_keeps_known_ids_and_sorts_by_priority_then_order() {
+        let ids: Vec<String> = ["t1", "t2", "t3", "t4"].iter().map(|s| s.to_string()).collect();
+        let answer = serde_json::json!({"items": [
+            {"id": "t1", "summary": "Newsletter du labo.", "priority": "low"},
+            {"id": "thread:t2", "summary": "Alice attend ta relecture vendredi.", "priority": "HIGH"},
+            {"id": "t9", "summary": "Inventé", "priority": "high"},
+            {"id": "t3", "summary": "Point d'info.", "priority": "medium"},
+            {"id": "t2", "summary": "Doublon", "priority": "low"},
+            {"id": "t4", "summary": "  ", "priority": "high"}
+        ]});
+        let out = parse_inbox_summary(&answer, &ids).unwrap();
+        let got: Vec<_> = out.iter().map(|s| (s.id.as_str(), s.priority.as_str())).collect();
+        assert_eq!(got, [("t2", "high"), ("t3", "normal"), ("t1", "low")]);
+        assert_eq!(out[0].summary, "Alice attend ta relecture vendredi.");
+        assert!(parse_inbox_summary(&serde_json::json!({"items": []}), &ids).is_err());
+
+        let digest = ThreadDigest { id: "t1".into(), subject: "S".into(), from: "A".into(), date: "d".into(), excerpt: "E".into() };
+        let prompt = inbox_summary_prompt("lundi", &[digest]);
+        assert!(prompt.contains("[id: t1]") && prompt.contains("Extrait : E"));
     }
 
     #[test]

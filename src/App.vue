@@ -3,6 +3,7 @@ import { ref, onMounted, onUnmounted, provide, computed, nextTick } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import type { Message, FolderNode, AppConfig, MessageDto, SearchResult, ThreadDto } from "./types";
 import ShortcutsHelp from "./components/ShortcutsHelp.vue";
+import InboxSummary from "./components/InboxSummary.vue";
 import { useKeyboardShortcuts } from "./composables/useKeyboardShortcuts";
 import MailDetail from "./components/MailDetail.vue";
 import FolderTree from "./components/FolderTree.vue";
@@ -473,6 +474,7 @@ const markAsRead = (messageId:string)=>{
 // --- Raccourcis clavier (table : composables/useKeyboardShortcuts.ts) ---
 const searchInputRef = ref<HTMLInputElement | null>(null);
 const showShortcutsHelp = ref(false);
+const showInboxSummary = ref(false);
 // Fil chargé par chaque onglet de lecture, pour répondre au clavier (r / a / f).
 const threadsByTab = new Map<string, ThreadDto[]>();
 
@@ -667,6 +669,13 @@ async function scrollToSelectedMessage() {
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
           </button>
+
+          <!-- Résumé IA des fils non lus -->
+          <button v-if="config?.llm?.api_url && config?.llm?.model"
+            @click="showInboxSummary = true"
+            title="Résumer les fils non lus de cette liste avec l'IA"
+            class="p-1.5 text-purple-600 dark:text-purple-300 rounded hover:bg-purple-100 dark:hover:bg-zinc-700 transition-colors text-sm leading-none"
+          >✨</button>
 
           <!-- Select All -->
           <button 
@@ -881,5 +890,8 @@ async function scrollToSelectedMessage() {
 
     </main>
     <ShortcutsHelp v-if="showShortcutsHelp" @close="showShortcutsHelp = false" />
+    <InboxSummary v-if="showInboxSummary" :messages="messages"
+      @close="showInboxSummary = false"
+      @open="(id: string) => { showInboxSummary = false; selectMessage(id) }" />
   </div>
 </template>
