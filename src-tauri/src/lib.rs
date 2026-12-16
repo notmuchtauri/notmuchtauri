@@ -394,6 +394,68 @@ async fn suggest_quick_replies(context: String) -> Result<Vec<String>, String> {
     llm::string_list(&llm::extract_json(&answer)?, "replies", 3)
 }
 
+/// The user's own tags (automatic `lists/…` tags excluded), at most 200.
+fn user_tags() -> Vec<String> {
+    std::process::Command::new("notmuch")
+        .args(["search", "--output=tags", "*"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).lines().map(str::to_string).collect::<Vec<_>>())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|t| !t.starts_with("lists/") && !t.is_empty())
+        .take(200)
+        .collect()
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NaturalSearchResult {
+    query: String,
+    explanation: String,
+    /// Matching messages, when notmuch accepts the query.
+    count: Option<u64>,
+    /// notmuch's error when it rejects the query.
+    error: Option<String>,
+}
+
+/// Turns a request in plain words into a notmuch query, without running it:
+/// the query is shown to the user, who edits or runs it. Only the request, the
+/// date and the tag names are sent to the LLM, no message content.
+#[tauri::command]
+async fn natural_search(text: String, today: String) -> Result<NaturalSearchResult, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("Décrivez ce que vous cherchez.".into());
+    }
+    let text: String = text.chars().take(500).collect();
+    let (url, key, model) = llm_settings()?;
+    let known = tauri::async_runtime::spawn_blocking(user_tags).await.map_err(|e| e.to_string())?;
+    let answer = llm::LLMWrapper::chat(
+        &llm::natural_search_system(&today, &known),
+        &format!("Demande : {text}"),
+        &url,
+        &key,
+        model,
+        0.0,
+    )
+    .await?;
+    let found = llm::parse_natural_search(&llm::extract_json(&answer)?)?;
+    let query = found.query.clone();
+    // Checked by notmuch (count only): a syntax error is shown with the query.
+    let output = tauri::async_runtime::spawn_blocking(move || {
+        std::process::Command::new("notmuch").args(["count", "--"]).arg(&query).output()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("Impossible de lancer notmuch : {e}"))?;
+    let (count, error) = if output.status.success() {
+        (String::from_utf8_lossy(&output.stdout).trim().parse().ok(), None)
+    } else {
+        (None, Some(String::from_utf8_lossy(&output.stderr).trim().to_string()))
+    };
+    Ok(NaturalSearchResult { query: found.query, explanation: found.explanation, count, error })
+}
+
 /// Tags, an RTM task and a calendar event suggested by the LLM for a thread
 /// (on demand); each suggestion is applied only when the user confirms it.
 #[tauri::command]
@@ -403,16 +465,7 @@ async fn suggest_thread_actions(
     current_tags: Vec<String>,
 ) -> Result<llm::ThreadSuggestions, String> {
     let (url, key, model) = llm_settings()?;
-    // The user's own tags (automatic `lists/…` tags excluded).
-    let known: Vec<String> = std::process::Command::new("notmuch")
-        .args(["search", "--output=tags", "*"])
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).lines().map(str::to_string).collect::<Vec<_>>())
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|t| !t.starts_with("lists/") && !t.is_empty())
-        .take(200)
-        .collect();
+    let known = user_tags();
     let context: String = context.chars().take(12000).collect();
     let answer = llm::LLMWrapper::chat(
         &llm::thread_suggestions_system(&today, &known),
@@ -638,6 +691,7 @@ pub fn run() {
             suggest_thread_actions,
             summarize_threads,
             mailing_lists,
+            natural_search,
             outbox_list,
             outbox_send_now,
             outbox_cancel,

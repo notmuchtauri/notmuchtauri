@@ -5,6 +5,7 @@ import type { Message, FolderNode, AppConfig, MessageDto, SearchResult, ThreadDt
 import ShortcutsHelp from "./components/ShortcutsHelp.vue";
 import InboxSummary from "./components/InboxSummary.vue";
 import MailingLists from "./components/MailingLists.vue";
+import NaturalSearch from "./components/NaturalSearch.vue";
 import OutboxView from "./components/OutboxView.vue";
 import { useKeyboardShortcuts } from "./composables/useKeyboardShortcuts";
 import MailDetail from "./components/MailDetail.vue";
@@ -15,6 +16,13 @@ import { listen, UnlistenFn } from "@tauri-apps/api/event";
 
 
 const searchQuery = ref("");
+// Recherche en langage naturel (✨) : la requête générée est montrée avant d'être lancée.
+const naturalSearchOpen = ref(false);
+function runNaturalSearch(query: string) {
+  searchQuery.value = query;
+  naturalSearchOpen.value = false;
+  searchResetPage();
+}
 const messages = ref<Message[]>([]);
 const selectedMessageId = ref<string | null>(null);
 const isLoading = ref(false);
@@ -709,7 +717,12 @@ async function scrollToSelectedMessage() {
             class="px-3 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 text-sm transition-colors">
             Search
           </button>
+          <button v-if="config?.llm?.api_url && config?.llm?.model" type="button" data-natural-toggle
+            @click="naturalSearchOpen = !naturalSearchOpen"
+            :class="naturalSearchOpen ? 'bg-violet-600 text-white' : 'bg-violet-50 text-violet-700 hover:bg-violet-100'"
+            class="px-2 py-2 rounded-md border border-violet-200 text-sm" title="Recherche en langage naturel (IA)">✨</button>
         </div>
+        <NaturalSearch v-if="naturalSearchOpen" @run="runNaturalSearch" />
       </div>
 
       <!-- Folder Tree Section (NOW AT THE BOTTOM) -->

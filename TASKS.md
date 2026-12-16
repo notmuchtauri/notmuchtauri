@@ -173,7 +173,7 @@ Ce fichier suit l'avancement du développement. Chaque tâche doit être validé
 - [x] **Tâche 26 : Boîte d'envoi** — `feat/outbox`
   - Si l'envoi msmtp échoue (hors ligne, serveur indisponible), le message est conservé dans `~/.local/share/notmuchtauri/outbox/` (0600) au lieu d'être perdu.
   - Renvoi automatique toutes les quelques minutes et après chaque synchronisation ; vue « Envoi en attente » pour envoyer tout de suite ou annuler.
-- [ ] **Tâche 27 : Recherche en langage naturel** — `feat/ai-search`
+- [x] **Tâche 27 : Recherche en langage naturel** — `feat/ai-search`
   - Mode ✨ dans la barre de recherche : « PDF d'Alice le mois dernier » → `from:alice and attachment:pdf and date:1M..`.
   - La requête générée est affichée et modifiable avant exécution ; rien ne s'exécute sans être vu.
 - [ ] **Tâche 28 : Traduire un message** — `feat/ai-translate`
