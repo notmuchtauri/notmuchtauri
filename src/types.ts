@@ -172,3 +172,10 @@ export interface LTMatch {
     description: string;
   };
 }
+
+/** Text selected by the user, sent to the AI copilot as context instead of the whole mail. */
+export interface CopilotSelection {
+  text: string
+  /** Where the selection lives, for replacing it with the answer (owned by the parent). */
+  target?: unknown
+}
