@@ -23,7 +23,8 @@ fn webview() -> WebviewWindow<MockRuntime> {
             crate::save_config,
             crate::search_messages,
             crate::get_message_part_bytes,
-            crate::send_ics_email
+            crate::send_ics_email,
+            crate::set_list_favorite
         ])
         .build(mock_context(noop_assets()))
         .expect("failed to build mock app");
@@ -75,6 +76,32 @@ fn save_config_then_get_config_round_trips() {
     assert_eq!(cfg["accounts"][0]["email"], "me@example.org");
     assert_eq!(cfg["accounts"][0]["is_default"], true);
     assert_eq!(cfg["shortcuts"][0]["shortcut"], "\\sumup");
+}
+
+#[test]
+fn favorite_lists_are_stored_and_survive_a_settings_save() {
+    let env = isolated_home("ipc-favorite-lists");
+    let wv = webview();
+    let file = Path::new(&env.dir).join(".config/notmuchtauri/config.json");
+    // Written to a missing config file: only the favorites, nothing derived from rc files.
+    let favs = invoke(&wv, "set_list_favorite", json!({ "tag": "lists/b.example.org", "favorite": true })).unwrap();
+    assert_eq!(favs, json!(["lists/b.example.org"]));
+    invoke(&wv, "set_list_favorite", json!({ "tag": "lists/a.example.org", "favorite": true })).unwrap();
+    invoke(&wv, "set_list_favorite", json!({ "tag": "lists/a.example.org", "favorite": true })).unwrap();
+    let favs = invoke(&wv, "set_list_favorite", json!({ "tag": "lists/c.example.org", "favorite": true })).unwrap();
+    assert_eq!(favs, json!(["lists/a.example.org", "lists/b.example.org", "lists/c.example.org"]));
+    let favs = invoke(&wv, "set_list_favorite", json!({ "tag": "lists/b.example.org", "favorite": false })).unwrap();
+    assert_eq!(favs, json!(["lists/a.example.org", "lists/c.example.org"]));
+    assert!(invoke(&wv, "set_list_favorite", json!({ "tag": "inbox", "favorite": true })).is_err());
+    assert!(invoke(&wv, "set_list_favorite", json!({ "tag": "lists/x\" or tag:y", "favorite": true })).is_err());
+
+    // The Settings window does not send them: they are kept.
+    invoke(&wv, "save_config", json!({ "config": { "limit": 50, "accounts": [] } })).unwrap();
+    let cfg = invoke(&wv, "get_config", json!({})).unwrap();
+    assert_eq!(cfg["favorite_lists"], json!(["lists/a.example.org", "lists/c.example.org"]));
+    assert_eq!(cfg["limit"], 50);
+    let stored: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(stored["favorite_lists"], json!(["lists/a.example.org", "lists/c.example.org"]));
 }
 
 #[test]

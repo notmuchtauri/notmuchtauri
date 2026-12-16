@@ -44,6 +44,17 @@ pub fn validate_tag(tag: &str) -> Result<&str, String> {
     if ok { Ok(tag) } else { Err(format!("Tag de liste invalide : {tag}")) }
 }
 
+/// Adds or removes `tag` from the favorites (kept sorted, without duplicates).
+pub fn set_favorite(favorites: &mut Vec<String>, tag: &str, favorite: bool) -> Result<(), String> {
+    let tag = validate_tag(tag)?;
+    favorites.retain(|t| t != tag);
+    if favorite {
+        favorites.push(tag.to_string());
+        favorites.sort();
+    }
+    Ok(())
+}
+
 fn tag_query(tag: &str) -> String {
     format!("tag:\"{tag}\"")
 }

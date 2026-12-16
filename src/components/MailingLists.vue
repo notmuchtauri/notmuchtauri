@@ -24,7 +24,9 @@
       <p v-else-if="!loading && !filtered.length" class="px-1 text-xs text-gray-500">Aucune liste.</p>
 
       <ul>
-        <li v-for="list in shown" :key="list.tag" class="group">
+        <li v-for="(list, i) in shown" :key="list.tag" class="group"
+          :class="{ 'mt-1 pt-1 border-t border-gray-200 dark:border-zinc-700': i > 0 && i === pinned.length }"
+          :data-favorite="isFavorite(list.tag) || undefined">
           <div class="flex items-center gap-1 rounded px-1"
             :class="list.tag === selectedTag ? 'bg-blue-50 dark:bg-blue-900/30' : 'hover:bg-gray-100 dark:hover:bg-zinc-800'">
             <button type="button" class="flex-1 min-w-0 flex items-center gap-2 py-1 text-left" :title="list.name"
@@ -32,6 +34,11 @@
               <span class="truncate" :class="list.unread ? 'font-medium text-gray-800 dark:text-zinc-100' : 'text-gray-500'">{{ list.name }}</span>
               <span v-if="list.unread" class="ml-auto shrink-0 text-xs text-blue-600 dark:text-blue-400">{{ formatCount(list.unread) }}</span>
             </button>
+            <button type="button" data-favorite-toggle class="shrink-0 px-0.5 focus:opacity-100"
+              :class="isFavorite(list.tag) ? 'text-amber-500 hover:text-amber-600' : 'text-gray-400 hover:text-amber-500 opacity-0 group-hover:opacity-100'"
+              :title="isFavorite(list.tag) ? 'Retirer des favorites' : 'Épingler en haut (favorite)'"
+              :aria-pressed="isFavorite(list.tag)" :aria-label="`Favorite : ${list.name}`"
+              @click="toggleFavorite(list.tag)">{{ isFavorite(list.tag) ? '★' : '☆' }}</button>
             <button type="button" class="shrink-0 px-1 text-gray-400 hover:text-gray-700 opacity-0 group-hover:opacity-100 focus:opacity-100"
               :class="{ 'opacity-100': active?.tag === list.tag }"
               title="Actions sur la liste" :aria-label="`Actions sur ${list.name}`" @click="openActions(list)">⋯</button>
@@ -88,10 +95,10 @@
         </li>
       </ul>
 
-      <button v-if="filtered.length > shown.length" type="button" class="px-1 text-xs text-blue-600 hover:underline" @click="showAll = true">
-        Afficher toutes ({{ filtered.length }})
+      <button v-if="others.length > shownOthers.length" type="button" class="px-1 text-xs text-blue-600 hover:underline" @click="showAll = true">
+        Afficher toutes ({{ others.length }})
       </button>
-      <button v-else-if="showAll && filtered.length > PAGE" type="button" class="px-1 text-xs text-blue-600 hover:underline" @click="showAll = false">
+      <button v-else-if="showAll && others.length > PAGE" type="button" class="px-1 text-xs text-blue-600 hover:underline" @click="showAll = false">
         Réduire
       </button>
     </div>
@@ -108,6 +115,8 @@ const EXPANDED_KEY = 'notmuchtauri.mailingLists.expanded'
 
 const props = defineProps<{
   selectedTag: string | null
+  /** `lists/…` tags pinned at the top (config `favorite_lists`). */
+  favorites: string[]
   /** Bumped by the parent after a sync: counts are reloaded. */
   refreshKey: number
 }>()
@@ -116,6 +125,8 @@ const emit = defineEmits<{
   (e: 'compose', mailto: Mailto): void
   /** Messages of the list changed (marked read). */
   (e: 'changed', tag: string): void
+  /** The favorites saved in the config. */
+  (e: 'favorites-changed', favorites: string[]): void
 }>()
 
 interface ActiveAction {
@@ -141,12 +152,28 @@ const formatCount = (n: number) => numberFormat.format(n)
 
 const totalUnread = computed(() => lists.value.reduce((sum, l) => sum + l.unread, 0))
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+const favoriteSet = computed(() => new Set(props.favorites))
+const isFavorite = (tag: string) => favoriteSet.value.has(tag)
+// Favorites are always listed (even read), unless the text filter excludes them.
 const filtered = computed(() => {
   const needle = fold(filter.value.trim())
   return lists.value.filter(l =>
-    (needle ? fold(l.name).includes(needle) : !unreadOnly.value || l.unread > 0) || l.tag === props.selectedTag)
+    (needle ? fold(l.name).includes(needle) : !unreadOnly.value || l.unread > 0 || isFavorite(l.tag)) || l.tag === props.selectedTag)
 })
-const shown = computed(() => (showAll.value ? filtered.value : filtered.value.slice(0, PAGE)))
+const pinned = computed(() => filtered.value.filter(l => isFavorite(l.tag)))
+const others = computed(() => filtered.value.filter(l => !isFavorite(l.tag)))
+const shownOthers = computed(() => (showAll.value ? others.value : others.value.slice(0, PAGE)))
+const shown = computed(() => [...pinned.value, ...shownOthers.value])
+
+async function toggleFavorite(tag: string) {
+  error.value = ''
+  try {
+    const favorites = await invoke<string[]>('set_list_favorite', { tag, favorite: !isFavorite(tag) })
+    emit('favorites-changed', favorites)
+  } catch (e) {
+    error.value = `Favorite non enregistrée : ${e}`
+  }
+}
 
 watch(filter, () => { showAll.value = false })
 

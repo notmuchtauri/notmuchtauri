@@ -374,7 +374,8 @@ const closeTab = (id: string): void => {
 
 // Quand l'utilisateur a cliqué sur "Enregistrer" dans la modale
 function onConfigUpdated(newConfig: AppConfig) {
-  config.value = newConfig;
+  // Settings do not edit favorite lists (the backend keeps them too).
+  config.value = { ...newConfig, favorite_lists: newConfig.favorite_lists ?? config.value?.favorite_lists };
   pageSize.value = config.value.limit 
   searchResetPage();
   // Optionnel : Relancer un scanFolders ou recharger la racine si root_mail_dir a changé
@@ -752,6 +753,8 @@ async function scrollToSelectedMessage() {
             📤 Envoi en attente ({{ outboxCount }})<span v-if="outboxStopped" class="ml-auto">{{ outboxStopped }} en échec</span>
           </button>
           <MailingLists :selected-tag="selectedListTag" :refresh-key="listsRefreshKey"
+            :favorites="config?.favorite_lists ?? []"
+            @favorites-changed="favs => { if (config) config.favorite_lists = favs }"
             @select="onListSelected" @changed="onListChanged" @compose="openComposePrefilled" />
           <div v-if="isScanning" class="p-4 text-center text-xs text-gray-500">Scanning folders...</div>
           <div v-else-if="error" class="p-4 text-center text-xs text-red-500">{{ error }}</div>

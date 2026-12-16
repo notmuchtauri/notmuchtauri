@@ -50,6 +50,9 @@ pub struct AppConfig {
     /// Language messages are translated into (French when absent).
     #[serde(default)]
     pub translate_language: Option<String>,
+    /// Mailing lists (`lists/…` tags) pinned at the top of the Listes panel.
+    #[serde(default)]
+    pub favorite_lists: Option<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -89,6 +92,7 @@ impl Default for AppConfig {
             rules: None,
             notifications: None,
             translate_language: None,
+            favorite_lists: None,
         }
     }
 }
@@ -354,6 +358,18 @@ pub(crate) fn resolve_config_path(custom_path: &Option<String>, default_filename
 
         config.accounts = Some(existing_accounts);
 
+        Ok(config)
+    }
+
+    /// Changes the stored file only (not what `load` derives from the rc files),
+    /// one change at a time.
+    pub fn update(change: impl FnOnce(&mut AppConfig)) -> Result<AppConfig, Box<dyn Error>> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let path = Self::config_file_path()?;
+        let mut config = Self::read_or_migrate(&path, Path::new(CONFIG_FILE))?;
+        change(&mut config);
+        Self::save(&config)?;
         Ok(config)
     }
 
