@@ -375,6 +375,75 @@ fn llm_settings() -> Result<(String, String, String), String> {
     Ok((url, llm.api_key.unwrap_or_default(), model))
 }
 
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct TranslationProgress {
+    message_id: String,
+    done: usize,
+    total: usize,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Translation {
+    text: String,
+    language: String,
+    /// The message was longer than what is translated.
+    truncated: bool,
+}
+
+/// Translates a message (on demand) into the configured language, French by
+/// default. Long messages are split into pieces translated 3 at a time, in
+/// order; `translation-progress` events report the pieces done.
+#[tauri::command]
+async fn translate_message(
+    app: tauri::AppHandle,
+    message_id: String,
+    body: String,
+    is_html: bool,
+) -> Result<Translation, String> {
+    use futures::stream::{self, StreamExt, TryStreamExt};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tauri::Emitter;
+    const CHUNK: usize = 3000;
+    const MAX_CHUNKS: usize = 12;
+
+    let (url, key, model) = llm_settings()?;
+    let language = config::ConfigManager::load()
+        .ok()
+        .and_then(|c| c.translate_language)
+        .map(|l| l.trim().chars().filter(|c| !c.is_control()).take(40).collect::<String>())
+        .filter(|l| !l.is_empty())
+        .unwrap_or_else(|| "français".to_string());
+    let text = if is_html { llm::html_to_paragraphs(&body) } else { body.replace("\r\n", "\n") };
+    let mut chunks = llm::split_chunks(&text, CHUNK);
+    if chunks.is_empty() {
+        return Err("Ce message n'a pas de texte à traduire.".into());
+    }
+    let truncated = chunks.len() > MAX_CHUNKS;
+    chunks.truncate(MAX_CHUNKS);
+    let total = chunks.len();
+    let done = std::sync::Arc::new(AtomicUsize::new(0));
+    let system = llm::translate_system(&language);
+    let _ = app.emit("translation-progress", TranslationProgress { message_id: message_id.clone(), done: 0, total });
+
+    let parts: Vec<String> = stream::iter(chunks)
+        .map(|chunk| {
+            let (app, done, message_id) = (app.clone(), done.clone(), message_id.clone());
+            let (system, url, key, model) = (system.clone(), url.clone(), key.clone(), model.clone());
+            async move {
+                let answer = llm::LLMWrapper::chat(&system, &chunk, &url, &key, model, 0.2).await?;
+                let done = done.fetch_add(1, Ordering::SeqCst) + 1;
+                let _ = app.emit("translation-progress", TranslationProgress { message_id, done, total });
+                Ok::<String, String>(llm::clean_translation(&answer))
+            }
+        })
+        .buffered(3)
+        .try_collect()
+        .await?;
+    Ok(Translation { text: parts.join("\n\n"), language, truncated })
+}
+
 /// Three short replies to an email, suggested by the configured LLM (on demand).
 /// The API key is read here, never sent by the frontend.
 #[tauri::command]
@@ -692,6 +761,7 @@ pub fn run() {
             summarize_threads,
             mailing_lists,
             natural_search,
+            translate_message,
             outbox_list,
             outbox_send_now,
             outbox_cancel,

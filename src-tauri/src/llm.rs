@@ -679,3 +679,154 @@ mod natural_search_tests {
         assert!(system.contains("2026-12-16") && system.contains("Étiquettes existantes : rba."));
     }
 }
+
+/// Text of an HTML body for a translation: tags dropped but paragraphs, line
+/// breaks and list items kept, entities decoded.
+pub fn html_to_paragraphs(html: &str) -> String {
+    const BLOCKS: [&str; 11] = ["br", "p", "/p", "div", "/div", "li", "tr", "/tr", "blockquote", "/blockquote", "hr"];
+    let lower = html.to_lowercase();
+    let mut out = String::with_capacity(html.len() / 2);
+    let mut i = 0;
+    while i < html.len() {
+        if lower[i..].starts_with("<style") || lower[i..].starts_with("<script") {
+            let close = if lower[i..].starts_with("<style") { "</style>" } else { "</script>" };
+            i = lower[i..].find(close).map(|p| i + p + close.len()).unwrap_or(html.len());
+            continue;
+        }
+        let c = html[i..].chars().next().unwrap();
+        if c == '<' {
+            let end = html[i..].find('>').map(|p| i + p + 1).unwrap_or(html.len());
+            let name: String = lower[i + 1..end]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '/')
+                .collect();
+            let heading = name.trim_start_matches('/').len() == 2 && name.trim_start_matches('/').starts_with('h')
+                && name.ends_with(|c: char| c.is_ascii_digit());
+            out.push(if BLOCKS.contains(&name.as_str()) || heading { '\n' } else { ' ' });
+            if name == "li" {
+                out.push_str("- ");
+            }
+            i = end;
+            continue;
+        }
+        out.push(c);
+        i += c.len_utf8();
+    }
+    let decoded = out
+        .replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&");
+    tidy_lines(&decoded)
+}
+
+/// Spaces collapsed in each line, at most one empty line in a row, trimmed.
+fn tidy_lines(text: &str) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        if line.is_empty() && lines.last().map_or(true, |l| l.is_empty()) {
+            continue;
+        }
+        lines.push(line);
+    }
+    while lines.last().is_some_and(|l| l.is_empty()) {
+        lines.pop();
+    }
+    lines.join("\n")
+}
+
+/// Splits a text into pieces of at most `max_chars`, between paragraphs when
+/// possible, else between lines, else between words.
+pub fn split_chunks(text: &str, max_chars: usize) -> Vec<String> {
+    fn pieces(text: &str, max: usize, seps: &[&str]) -> Vec<String> {
+        if text.chars().count() <= max {
+            return vec![text.to_string()];
+        }
+        let Some((sep, rest)) = seps.split_first() else {
+            // A single word longer than `max`: cut it.
+            let chars: Vec<char> = text.chars().collect();
+            return chars.chunks(max).map(|c| c.iter().collect()).collect();
+        };
+        let mut out: Vec<String> = Vec::new();
+        let mut current = String::new();
+        for part in text.split(sep) {
+            for part in pieces(part, max, rest) {
+                let joined = current.chars().count() + sep.chars().count() + part.chars().count();
+                if !current.is_empty() && joined > max {
+                    out.push(std::mem::take(&mut current));
+                }
+                if !current.is_empty() {
+                    current.push_str(sep);
+                }
+                current.push_str(&part);
+            }
+        }
+        if !current.is_empty() {
+            out.push(current);
+        }
+        out
+    }
+    pieces(text.trim(), max_chars.max(1), &["\n\n", "\n", " "])
+        .into_iter()
+        .filter(|c| !c.trim().is_empty())
+        .collect()
+}
+
+pub fn translate_system(language: &str) -> String {
+    format!(
+        "Tu traduis des e-mails en {language}. Traduis fidèlement le texte fourni, qui peut être \
+un morceau d'un message plus long. Garde les paragraphes, les listes, les noms propres, les \
+adresses, les liens et les nombres. Un passage déjà en {language} est recopié tel quel. \
+Réponds uniquement par la traduction, sans introduction ni commentaire."
+    )
+}
+
+/// The translation in a model answer, without a surrounding ``` fence.
+pub fn clean_translation(answer: &str) -> String {
+    let text = answer.trim();
+    let text = match text.strip_prefix("```") {
+        Some(rest) => {
+            let body = rest.split_once('\n').map_or("", |(_, b)| b);
+            body.strip_suffix("```").unwrap_or(body)
+        }
+        None => text,
+    };
+    text.trim().to_string()
+}
+
+#[cfg(test)]
+mod translate_tests {
+    use super::*;
+
+    #[test]
+    fn html_keeps_paragraphs() {
+        let html = "<style>p{}</style><h2>Ordre&nbsp;du jour</h2><p>Bonjour,</p><ul><li>Budget</li><li>Planning</li></ul><div>Cordialement<br>Alice &amp; Bob</div>";
+        assert_eq!(html_to_paragraphs(html), "Ordre du jour\n\nBonjour,\n\n- Budget\n- Planning\nCordialement\nAlice & Bob");
+        assert_eq!(tidy_lines("a  b\n\n\n\nc\n\n"), "a b\n\nc");
+    }
+
+    #[test]
+    fn chunks_split_on_boundaries() {
+        assert_eq!(split_chunks("  court  ", 100), ["court"]);
+        let text = format!("{}\n\n{}\n\n{}", "a".repeat(40), "b".repeat(40), "c".repeat(40));
+        let chunks = split_chunks(&text, 90);
+        assert_eq!(chunks, [format!("{}\n\n{}", "a".repeat(40), "b".repeat(40)), "c".repeat(40)]);
+        // A long paragraph: split between lines, then words, then inside a word.
+        let long = (0..30).map(|i| format!("mot{i}")).collect::<Vec<_>>().join(" ");
+        let chunks = split_chunks(&long, 20);
+        assert!(chunks.iter().all(|c| c.chars().count() <= 20), "{chunks:?}");
+        assert_eq!(chunks.join(" "), long);
+        assert_eq!(split_chunks(&"é".repeat(25), 10).len(), 3);
+        assert!(split_chunks("\n\n  \n", 10).is_empty());
+    }
+
+    #[test]
+    fn translation_answers_are_cleaned() {
+        assert_eq!(clean_translation("```text\nBonjour\n```"), "Bonjour");
+        assert_eq!(clean_translation("  Bonjour  "), "Bonjour");
+        assert!(translate_system("anglais").contains("en anglais"));
+    }
+}
