@@ -1,13 +1,25 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { FolderNode } from '../types';
+import { density } from '../composables/useUiPrefs';
 
 const props = defineProps<{
   node: FolderNode;
   selectedPath: string | null;
+  /** Non lus par chemin absolu de dossier. */
+  counts?: Record<string, number>;
 }>();
 
 const emit = defineEmits(['select'])
+
+// --- Non lus : le dossier lui-même, et tout son sous-arbre (affiché replié) ---
+const ownUnread = computed(() => props.counts?.[props.node.path] ?? 0)
+const subtreeUnread = computed(() => {
+  let total = 0
+  const walk = (n: FolderNode) => { total += props.counts?.[n.path] ?? 0; n.children?.forEach(walk) }
+  walk(props.node)
+  return total
+})
 
 // --- Logique d'Expansion ---
 // Rétracté par défaut, sauf s'il contient le dossier sélectionné.
@@ -61,8 +73,15 @@ const onSelect = () => {
     <!-- Ligne principale du dossier -->
     <div 
       @click="onSelect"
-      class="flex items-center py-1.5 pr-2 pl-1 mx-1 rounded-md cursor-pointer transition-colors group select-none text-sm"
-      :class="isSelected ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 font-medium' : 'text-gray-700 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800'"
+      role="treeitem" tabindex="0"
+      :aria-selected="isSelected"
+      :aria-expanded="hasChildren ? isExpanded : undefined"
+      @keydown.enter.prevent="onSelect"
+      @keydown.space.prevent="onSelect"
+      @keydown.right.prevent="hasChildren && !isExpanded && toggleExpand()"
+      @keydown.left.prevent="hasChildren && isExpanded && toggleExpand()"
+      class="flex items-center pr-2 pl-1 mx-1 rounded-md cursor-pointer transition-colors group select-none text-sm"
+      :class="[density === 'compact' ? 'py-0.5' : 'py-1.5', isSelected ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 font-medium' : 'text-gray-700 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800']"
     >
       <!-- Bouton Chevron (Clic = Expand/Collapse uniquement) -->
       <!-- Le @click.stop évite de sélectionner le dossier quand on veut juste l'ouvrir -->
@@ -87,7 +106,13 @@ const onSelect = () => {
 
       <!-- Nom du dossier -->
       <!-- Attention: Adaptez 'node.name' avec la propriété exacte de votre objet FolderNode -->
-      <span class="truncate flex-1">{{ node.name }}</span>
+      <span class="truncate flex-1" :class="{ 'font-semibold': ownUnread > 0 }">{{ node.name }}</span>
+      <span v-if="ownUnread > 0 && (isExpanded || !hasChildren)" class="ml-2 text-xs font-bold tabular-nums"
+        :class="isSelected ? 'text-blue-800 dark:text-blue-200' : 'text-blue-700 dark:text-blue-300'"
+        :title="`${ownUnread} non lu${ownUnread > 1 ? 's' : ''}`" data-unread-count>{{ ownUnread }}</span>
+      <span v-else-if="hasChildren && !isExpanded && subtreeUnread > 0" class="ml-2 text-xs tabular-nums"
+        :class="ownUnread > 0 ? 'font-bold text-blue-700 dark:text-blue-300' : 'text-gray-600 dark:text-zinc-400'"
+        :title="`${subtreeUnread} non lu${subtreeUnread > 1 ? 's' : ''} avec les sous-dossiers`" data-unread-count>{{ subtreeUnread }}</span>
     </div>
 
     <!-- SOUS-DOSSIERS (Récursivité) -->
@@ -98,6 +123,7 @@ const onSelect = () => {
         :key="child.path"
         :node="child"
         :selected-path="selectedPath"
+        :counts="counts"
         @select="$emit('select', $event)" 
       />
       <!-- Note: @select="$emit('select', $event)" permet de faire "remonter" l'événement 

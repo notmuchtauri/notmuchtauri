@@ -9,7 +9,7 @@ export type ShortcutAction =
   | 'delete' | 'spam' | 'toggleRead' | 'toggleMute' | 'compose'
   | 'reply' | 'replyAll' | 'forward'
   | 'focusSearch' | 'closeTab' | 'nextTab' | 'previousTab'
-  | 'escape' | 'help'
+  | 'escape' | 'help' | 'zoomIn' | 'zoomOut' | 'zoomReset'
 
 export interface Shortcut {
   action: ShortcutAction
@@ -44,11 +44,20 @@ export const SHORTCUTS: Shortcut[] = [
   { action: 'closeTab', keys: ['Ctrl+W'], description: "Fermer l'onglet", group: 'Navigation', match: (e) => mod(e) && e.key.toLowerCase() === 'w', inInputs: true },
   { action: 'nextTab', keys: ['Ctrl+Tab'], description: 'Onglet suivant', group: 'Navigation', match: (e) => mod(e) && !e.shiftKey && e.key === 'Tab', inInputs: true },
   { action: 'previousTab', keys: ['Ctrl+Maj+Tab'], description: 'Onglet précédent', group: 'Navigation', match: (e) => mod(e) && e.shiftKey && e.key === 'Tab', inInputs: true },
+  { action: 'zoomIn', keys: ['Ctrl++'], description: 'Agrandir le texte des messages', group: 'Navigation', match: (e) => mod(e) && (e.key === '+' || e.key === '=') },
+  { action: 'zoomOut', keys: ['Ctrl+−'], description: 'Réduire le texte des messages', group: 'Navigation', match: (e) => mod(e) && (e.key === '-' || e.key === '_') },
+  { action: 'zoomReset', keys: ['Ctrl+0'], description: 'Taille de texte normale', group: 'Navigation', match: (e) => mod(e) && e.key === '0' },
   { action: 'escape', keys: ['Échap'], description: 'Fermer les menus et cette aide', group: 'Général', match: (e) => e.key === 'Escape', inInputs: true },
   { action: 'help', keys: ['?'], description: 'Afficher les raccourcis', group: 'Général', match: (e) => !e.ctrlKey && !e.metaKey && e.key === '?' },
 ]
 
 /** Ctrl+Entrée to send is handled by the composer itself (one per tab). */
+/** Gestes de souris, affichés dans l'aide avec les raccourcis de la liste. */
+export const MOUSE_HINTS = [
+  { keys: ['Double-clic', 'Clic du milieu'], description: 'Ouvrir le fil dans son propre onglet' },
+  { keys: ['Double-clic', 'Clic du milieu'], description: "Garder l'onglet d'aperçu (titre en italique)" },
+]
+
 export const COMPOSER_SHORTCUTS = [{ keys: ['Ctrl+Entrée'], description: 'Envoyer le message (rédaction)' }]
 
 export function isEditableTarget(target: EventTarget | null): boolean {

@@ -75,7 +75,7 @@ pub fn build() -> Result<Vec<Entry>, Box<dyn Error>> {
         .arg(&query)
         .output()?;
     if !output.status.success() {
-        return Err(format!("notmuch address failed: {}", String::from_utf8_lossy(&output.stderr)).into());
+        return Err(format!("notmuch address a échoué : {}", String::from_utf8_lossy(&output.stderr)).into());
     }
     let raw: Vec<NotmuchAddress> = serde_json::from_slice(&output.stdout)?;
     let mut entries: Vec<Entry> = raw

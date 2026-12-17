@@ -4,6 +4,7 @@ import DOMPurify from 'dompurify'
  * Prépare le HTML d'un message pour l'affichage :
  * - garde les <style> du <head> (sinon perdus en ne gardant que le <body>) ;
  * - nettoie avec DOMPurify (pas de script, formulaire, cadre ni feuille distante) ;
+ * - filtre le CSS du message (feuilles et attributs style) : rien qui sorte de son cadre ;
  * - force l'ouverture des liens hors de l'application.
  */
 export function sanitizeEmailHtml(html: string): string {
@@ -18,11 +19,80 @@ export function sanitizeEmailHtml(html: string): string {
       'textarea', 'select', 'base', 'meta', 'link'],
   })
   const out = new DOMParser().parseFromString(`<body>${clean}</body>`, 'text/html')
+  for (const style of out.querySelectorAll('style')) {
+    style.textContent = sanitizeMailCss(style.textContent || '')
+  }
+  for (const el of out.querySelectorAll<HTMLElement>('[style]')) {
+    sanitizeDeclarations(el.style)
+    if (!el.style.length) el.removeAttribute('style')
+  }
   for (const a of out.querySelectorAll('a[href]')) {
     a.setAttribute('target', '_blank')
     a.setAttribute('rel', 'noopener noreferrer')
   }
   return out.body.innerHTML
+}
+
+/**
+ * HTML d'un message repris dans l'éditeur (réponse, transfert, modifier) :
+ * même nettoyage que l'affichage, sans les feuilles de style que l'éditeur ignore.
+ */
+export function sanitizeQuotedHtml(html: string): string {
+  const out = new DOMParser().parseFromString(`<body>${sanitizeEmailHtml(html)}</body>`, 'text/html')
+  out.querySelectorAll('style').forEach(s => s.remove())
+  return out.body.innerHTML
+}
+
+// --- Filtrage du CSS d'un message -------------------------------------------
+
+/** z-index au-delà duquel une valeur est ramenée : l'empilement reste interne au message. */
+const MAX_Z_INDEX = 10
+/** Ressources distantes dans le CSS : suivi de lecture et chargements imprévus. */
+const REMOTE_URL = /url\(\s*(['"]?)\s*(?!data:|cid:)[^)]*\)/i
+/** Sélecteurs qui visent le cadre du message ou le document hôte. */
+const HOST_SELECTOR = /:host|::slotted|::part|:root/i
+
+/** Nettoie une déclaration CSS (attribut style ou règle) en place. */
+export function sanitizeDeclarations(style: CSSStyleDeclaration) {
+  for (const prop of [...style].reverse()) {
+    const value = style.getPropertyValue(prop)
+    const name = prop.toLowerCase()
+    if (name === 'position' && /fixed|sticky/i.test(value)) style.removeProperty(prop)
+    else if (name === 'z-index' && Number(value) > MAX_Z_INDEX) style.setProperty(prop, String(MAX_Z_INDEX))
+    else if (name.startsWith('animation') || name === 'behavior' || name === '-moz-binding') style.removeProperty(prop)
+    else if (REMOTE_URL.test(value)) style.removeProperty(prop)
+  }
+}
+
+/**
+ * Filtre une feuille de style de message avec l'analyseur CSS du navigateur :
+ * retire @import, @font-face, @keyframes et les règles visant :host ou :root,
+ * puis nettoie chaque déclaration (voir sanitizeDeclarations). Les @media et
+ * @supports sont gardés et filtrés à l'intérieur.
+ */
+export function sanitizeMailCss(css: string): string {
+  if (!css.trim()) return ''
+  const sheet = new CSSStyleSheet()
+  try {
+    sheet.replaceSync(css) // ignore déjà les @import
+  } catch {
+    return ''
+  }
+  const clean = (list: CSSRuleList, remove: (i: number) => void) => {
+    for (let i = list.length - 1; i >= 0; i--) {
+      const rule = list[i]
+      if (rule instanceof CSSStyleRule) {
+        if (HOST_SELECTOR.test(rule.selectorText)) remove(i)
+        else sanitizeDeclarations(rule.style)
+      } else if (rule instanceof CSSMediaRule || rule instanceof CSSSupportsRule) {
+        clean(rule.cssRules, (j) => rule.deleteRule(j))
+      } else {
+        remove(i) // @import, @font-face, @keyframes, @page, @layer, @namespace…
+      }
+    }
+  }
+  clean(sheet.cssRules, (i) => sheet.deleteRule(i))
+  return [...sheet.cssRules].map(r => r.cssText).join('\n')
 }
 
 const NEUTRAL = /^\s*(inherit|initial|unset|transparent|none|currentcolor)\s*(!important)?\s*$/i

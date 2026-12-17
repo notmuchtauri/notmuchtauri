@@ -136,8 +136,9 @@ mod tests {
 
     #[test]
     fn dialog_dir_prefers_existing_download_dir() {
-        let tmp = std::env::temp_dir().join(format!("nmt-dialog-{}", std::process::id()));
-        let home = tmp.join("home");
+        // Sous le verrou d'environnement : un autre test peut changer TMPDIR.
+        let env = isolated_home("dialog-dir");
+        let home = env.dir.join("home");
         let dl = home.join("Téléchargements");
         fs::create_dir_all(&dl).unwrap();
         assert_eq!(pick_dialog_dir(Some(dl.clone()), Some(home.clone())), Some(dl));
@@ -146,6 +147,5 @@ mod tests {
         assert_eq!(pick_dialog_dir(Some(missing.clone()), Some(home.clone())), Some(home.clone()));
         assert_eq!(pick_dialog_dir(None, Some(home.clone())), Some(home));
         assert_eq!(pick_dialog_dir(Some(missing), None), None);
-        fs::remove_dir_all(&tmp).unwrap();
     }
 }

@@ -8,6 +8,10 @@ import MailingLists from "./components/MailingLists.vue";
 import NaturalSearch from "./components/NaturalSearch.vue";
 import OutboxView from "./components/OutboxView.vue";
 import { useKeyboardShortcuts } from "./composables/useKeyboardShortcuts";
+import { useHoverPreview } from "./composables/useHoverPreview";
+import { density, savedPane1, savedPane2, PANE_DEFAULTS, stepMailZoom, resetMailZoom } from "./composables/useUiPrefs";
+import ThreadHoverPreview from "./components/ThreadHoverPreview.vue";
+import { visibleTags } from "./utils/listTags";
 import MailDetail from "./components/MailDetail.vue";
 import FolderTree from "./components/FolderTree.vue";
 import ComposeView from './components/ComposeView.vue';
@@ -44,8 +48,15 @@ const totalPages = computed(() => Math.ceil(totalResults.value / pageSize.value!
 
 
 // --- Logique de Redimensionnement (Splitters) ---
-const pane1Width = ref(256); // w-64 correspond à 256px
-const pane2Width = ref(512); // Largeur initiale pour la liste des messages
+// Largeurs mémorisées entre deux sessions (enregistrées au relâchement du séparateur).
+const pane1Width = ref(savedPane1.value);
+const pane2Width = ref(savedPane2.value);
+
+/** Double-clic sur un séparateur : largeur par défaut. */
+function resetPane(pane: 'pane1' | 'pane2') {
+  if (pane === 'pane1') { pane1Width.value = PANE_DEFAULTS.pane1; savedPane1.value = PANE_DEFAULTS.pane1; }
+  else { pane2Width.value = PANE_DEFAULTS.pane2; savedPane2.value = PANE_DEFAULTS.pane2; }
+}
 const isDragging = ref<'pane1' | 'pane2' | null>(null);
 const config = ref<AppConfig>();
 
@@ -72,6 +83,8 @@ function onDrag(e: MouseEvent) {
 }
 
 function stopDrag() {
+  if (isDragging.value === 'pane1') savedPane1.value = pane1Width.value;
+  if (isDragging.value === 'pane2') savedPane2.value = pane2Width.value;
   isDragging.value = null;
   document.removeEventListener("mousemove", onDrag);
   document.removeEventListener("mouseup", stopDrag);
@@ -118,7 +131,35 @@ async function initApp() {
 
     }
   } catch (e) {
-    error.value = "Failed to initialize app configuration";
+    error.value = "Impossible de charger la configuration de l'application.";
+  }
+}
+
+// --- Non lus par dossier (arbre) : un seul appel notmuch pour tout l'arbre ---
+const unreadCounts = ref<Record<string, number>>({});
+let folderCountsTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Recompte les non lus peu après une action (regroupe les rafales). */
+function refreshFolderCounts(delay = 400) {
+  if (folderCountsTimer) clearTimeout(folderCountsTimer);
+  folderCountsTimer = setTimeout(loadFolderCounts, delay);
+}
+
+async function loadFolderCounts() {
+  folderCountsTimer = null;
+  const paths: string[] = [];
+  const walk = (n: FolderNode) => { paths.push(n.path); n.children?.forEach(walk); };
+  folderTree.value.forEach(walk);
+  if (!paths.length) return;
+  try {
+    const counts = await invoke<(number | null)[]>('folder_unread_counts', {
+      folders: paths.map(p => getRelativePath(p).replace(/\/+$/, '')),
+    });
+    const next: Record<string, number> = {};
+    paths.forEach((p, i) => { const c = counts[i]; if (typeof c === 'number') next[p] = c; });
+    unreadCounts.value = next;
+  } catch {
+    // Compteurs facultatifs : l'arbre reste utilisable sans eux.
   }
 }
 
@@ -126,8 +167,9 @@ async function scanFolders(path: string[]) {
   isScanning.value = true;
   try {
     folderTree.value = await invoke<FolderNode[]>('scan_mail_folders', { notmuchroot: mailPath.value, rootpaths: [...path] });
+    refreshFolderCounts(0);
   } catch (e) {
-    error.value = "Failed to scan folders: " + e;
+    error.value = "Impossible de parcourir les dossiers : " + e;
   } finally {
     isScanning.value = false;
   }
@@ -180,6 +222,7 @@ async function search(sort: string = "newest-first", customQuery: string = "",pa
 
 
      messages.value = response.messages;
+    refreshFolderCounts();
     totalResults.value = response.total;
         scrollToSelectedMessage();
 
@@ -301,33 +344,59 @@ interface Tab {
   summaryThreads?: Message[]
   /** Nouveau message pré-rempli (ex. désinscription d'une liste). */
   prefill?: Mailto
+  /** Onglet d'aperçu : réutilisé par le prochain clic simple dans la liste. */
+  preview?: boolean
 }
 
 const openTabs = ref<Tab[]>([]);
 const activeTabId = ref<string | null>(null);
 
-function openThread(id: string) {
-  // Check if already open
+/**
+ * Ouvre un fil. `preview` (clic simple) : l'onglet d'aperçu est réutilisé.
+ * Sinon (double-clic, Entrée) : onglet permanent ; un aperçu du même fil le devient.
+ */
+function openThread(id: string, preview = false) {
+  const title = messages.value.find(m => m.id === id)?.subject?.trim() || 'Sans objet';
   const existing = openTabs.value.find(t => t.type === 'VIEW' && t.threadId === id);
   if (existing) {
+    if (!preview) existing.preview = false;
     activeTabId.value = existing.id;
     return;
   }
-
+  const previewTab = preview ? openTabs.value.find(t => t.type === 'VIEW' && t.preview) : undefined;
+  if (previewTab) {
+    threadsByTab.delete(previewTab.id);
+    previewTab.threadId = id;
+    previewTab.title = title;
+    activeTabId.value = previewTab.id;
+    return;
+  }
   const newId = crypto.randomUUID();
   openTabs.value.push({
     id: newId,
     type: 'VIEW',
     replyMode: 'none',
-    title: `Thread ${id.substring(id.length-9>=0?id.length-9:0, id.length-1)}`,
+    title,
     threadId: id,
     isHtml: true,
-    message: null
+    message: null,
+    preview,
   });
   activeTabId.value = newId;
 }
 
+/** Fil affiché dans l'onglet actif, mis en évidence dans la liste. */
+const openThreadId = computed(() => {
+  const tab = openTabs.value.find(t => t.id === activeTabId.value);
+  return tab?.type === 'VIEW' ? tab.threadId ?? null : null;
+});
 
+/** Titre d'onglet de rédaction : préfixe du mode suivi du sujet. */
+function composeTitle(mode: Tab['replyMode'], subject: string): string {
+  const prefix = { reply: 'Re', 'reply-all': 'Re (tous)', forward: 'Tr', editasnew: 'Modifier', new: '', none: '' }[mode];
+  const clean = subject?.trim() || 'Sans objet';
+  return prefix ? `${prefix} : ${clean}` : clean;
+}
 
 const openReply = (message: MessageDto, subject: string, replyMode: 'reply' | 'reply-all' | 'forward' | 'editasnew'| 'new' | 'none',
   initialText?: string
@@ -338,7 +407,7 @@ const openReply = (message: MessageDto, subject: string, replyMode: 'reply' | 'r
     id: newId,
     type: 'COMPOSE',
     replyMode,
-    title: replyMode === 'reply' ? 'reply' : replyMode === 'reply-all' ? 'reply-all' : 'forward' + `: ${subject}`,
+    title: composeTitle(replyMode, subject),
     originalMessageId: message.id,
     isHtml: message.htmlBody !== null && message.htmlBody !== '',
     message: message,
@@ -391,6 +460,13 @@ const selectAll = () => {
 };
 
 // Fonction de clic gérant Shift et Ctrl/Cmd
+/** Clic du milieu sur une ligne : comme un double-clic (fil sélectionné, gardé dans son onglet). */
+function openRowInTab(msg: Message, index: number) {
+  selectedIds.value = new Set([msg.id]);
+  lastSelectedIndex.value = index;
+  selectMessage(msg.id);
+}
+
 const handleRowClick = (event: MouseEvent, msg: any, index: number) => {
   const newSelection = new Set(selectedIds.value);
 
@@ -422,6 +498,7 @@ const handleRowClick = (event: MouseEvent, msg: any, index: number) => {
 
     // On met à jour l'ID du message à lire dans le volet 3
     selectedMessageId.value = msg.id;
+    openThread(msg.id, true);
   }
 
   // On remplace le Set pour déclencher la réactivité Vue
@@ -545,6 +622,7 @@ const markAsRead = (messageId:string)=>{
       msg.tags = msg.tags.filter(tag => tag.toLowerCase() !== 'unread');
     }
   });
+  refreshFolderCounts();
 }
 
 // --- Raccourcis clavier (table : composables/useKeyboardShortcuts.ts) ---
@@ -603,6 +681,7 @@ async function toggleReadSelection() {
     selected.forEach(m => {
       m.tags = markRead ? m.tags.filter(t => t !== 'unread') : [...new Set([...m.tags, 'unread'])];
     });
+    refreshFolderCounts();
   } catch (e) {
     error.value = String(e);
   }
@@ -673,10 +752,14 @@ useKeyboardShortcuts({
     if (document.activeElement === searchInputRef.value) searchInputRef.value?.blur();
   },
   help: () => { showShortcutsHelp.value = !showShortcutsHelp.value; },
+  zoomIn: () => stepMailZoom(1),
+  zoomOut: () => stepMailZoom(-1),
+  zoomReset: resetMailZoom,
 }, { isHelpOpen: () => showShortcutsHelp.value });
 
 // Référence vers le conteneur scrollable
 const messageListRef = ref<HTMLElement | null>(null);
+const { hoverPreview, enter: enterRow, leave: leaveRow, WIDTH: hoverPreviewWidth } = useHoverPreview();
 
 // Fonction pour recentrer sur le message sélectionné
 async function scrollToSelectedMessage() {
@@ -711,13 +794,13 @@ async function scrollToSelectedMessage() {
       :style="{ width: pane1Width + 'px' }">
       <!-- Search Section (NOW AT THE TOP) -->
       <div class="p-4 border-b border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
-        <div class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2 dark:text-zinc-400">Search</div>
+        <div class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2 dark:text-zinc-400">Recherche</div>
         <div class="flex gap-2">
-          <input ref="searchInputRef" v-model="searchQuery" @keyup.enter="searchResetPage()" placeholder="Search messages..."
+          <input ref="searchInputRef" v-model="searchQuery" @keyup.enter="searchResetPage()" placeholder="Rechercher dans les messages…"
             class="w-full px-3 py-2 text-sm border rounded-md bg-gray-50 dark:bg-zinc-900 border-gray-300 dark:border-zinc-700 focus:ring-2 focus:ring-blue-500 outline-none" />
           <button @click="searchResetPage()"
             class="px-3 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 text-sm transition-colors">
-            Search
+            Chercher
           </button>
           <button v-if="config?.llm?.api_url && config?.llm?.model" type="button" data-natural-toggle
             @click="naturalSearchOpen = !naturalSearchOpen"
@@ -745,7 +828,7 @@ async function scrollToSelectedMessage() {
         </div>
 
         <div class="flex-1 overflow-y-auto">
-          <FolderTree :nodes="folderTree" :selected-path="currentPath" @folder-selected="onFolderSelected" />
+          <FolderTree :nodes="folderTree" :selected-path="currentPath" :counts="unreadCounts" @folder-selected="onFolderSelected" />
           <button v-if="outboxCount" type="button" data-outbox-indicator
             class="mx-3 mt-2 w-[calc(100%-1.5rem)] flex items-center gap-2 px-2 py-1.5 text-xs rounded-md border"
             :class="outboxStopped ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-900/30 dark:text-red-300' : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-900/30 dark:text-amber-300'"
@@ -756,7 +839,7 @@ async function scrollToSelectedMessage() {
             :favorites="config?.favorite_lists ?? []"
             @favorites-changed="favs => { if (config) config.favorite_lists = favs }"
             @select="onListSelected" @changed="onListChanged" @compose="openComposePrefilled" />
-          <div v-if="isScanning" class="p-4 text-center text-xs text-gray-500 dark:text-zinc-400">Scanning folders...</div>
+          <div v-if="isScanning" class="p-4 text-center text-xs text-gray-500 dark:text-zinc-400">Analyse des dossiers…</div>
           <div v-else-if="error" class="p-4 text-center text-xs text-red-500">{{ error }}</div>
         </div>
       </div>
@@ -764,13 +847,13 @@ async function scrollToSelectedMessage() {
 
     <div
       class="w-1 bg-gray-200 dark:bg-zinc-800 hover:bg-blue-500 hover:w-1 cursor-col-resize z-10 transition-colors flex-shrink-0"
-      @mousedown="startDrag('pane1')"></div>
+      @mousedown="startDrag('pane1')" @dblclick="resetPane('pane1')" title="Glisser pour redimensionner, double-clic pour la largeur par défaut"></div>
 
     <!-- Volet 2: Liste des Threads -->
     <section class="flex-shrink-0 flex flex-col bg-white dark:bg-zinc-900" :style="{ width: pane2Width + 'px' }">
       <!-- Header de la liste -->
 <!-- Entête unifiée (Infos, Actions, Pagination) -->
-      <div class="px-3 py-2 border-b border-gray-200 dark:border-zinc-800 bg-gray-50 dark:bg-zinc-900/50 flex justify-between items-center gap-2">
+      <div class="@container px-3 py-2 border-b border-gray-200 dark:border-zinc-800 bg-gray-50 dark:bg-zinc-900/50 flex justify-between items-center gap-2" data-list-toolbar>
         
         <!-- INFOS (Gauche) -->
         <div class="flex items-center gap-2 text-xs text-gray-600 dark:text-zinc-400 font-medium truncate">
@@ -786,7 +869,8 @@ async function scrollToSelectedMessage() {
           <!-- Refresh -->
           <button 
             @click="search()"
-            title="Rafraîchir"
+            title="Actualiser la liste"
+            aria-label="Actualiser la liste"
             :disabled="isLoading"
             class="p-1.5 text-gray-600 dark:text-zinc-300 rounded hover:bg-gray-200 dark:hover:bg-zinc-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
@@ -805,7 +889,8 @@ async function scrollToSelectedMessage() {
           <!-- Select All -->
           <button 
             @click="selectAll"
-            title="Tout sélectionner"
+            title="Tout sélectionner (Ctrl+A)"
+            aria-label="Tout sélectionner"
             class="p-1.5 text-gray-600 dark:text-zinc-300 rounded hover:bg-gray-200 dark:hover:bg-zinc-700 transition-colors"
           >
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -813,30 +898,36 @@ async function scrollToSelectedMessage() {
             </svg>
           </button>
 
-          <!-- Delete -->
-          <button 
-            title="Supprimer"
+          <!-- Supprimer / Spam : neutres au repos, couleur au survol, libellé si la colonne est assez large -->
+          <button
+            title="Supprimer la sélection (# ou Suppr)"
+            aria-label="Supprimer la sélection"
+            data-toolbar-delete
             @click="deleteThread"
-            class="flex items-center gap-1 p-1.5 text-red-600 bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/40 rounded transition-colors dark:text-red-400"
+            :disabled="selectedIds.size === 0"
+            class="flex items-center gap-1 p-1.5 rounded transition-colors text-gray-600 dark:text-zinc-300 hover:bg-red-100 hover:text-red-700 dark:hover:bg-red-900/40 dark:hover:text-red-300 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-600 dark:disabled:hover:text-zinc-300"
           >
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
             </svg>
-            <span v-if="selectedIds.size > 0" class="text-xs font-bold">{{ selectedIds.size }}</span>
+            <span class="hidden @[24rem]:inline text-xs">Supprimer</span>
+            <span v-if="selectedIds.size > 1" class="text-xs font-bold">{{ selectedIds.size }}</span>
           </button>
 
-          <button 
-            title="Spam"
+          <button
+            title="Marquer la sélection comme spam (!)"
+            aria-label="Marquer la sélection comme spam"
+            data-toolbar-spam
             @click="spamThread"
-            class="flex items-center gap-1 p-1.5 text-orange-600 bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/40 rounded transition-colors dark:text-orange-400"
+            :disabled="selectedIds.size === 0"
+            class="flex items-center gap-1 p-1.5 rounded transition-colors text-gray-600 dark:text-zinc-300 hover:bg-orange-100 hover:text-orange-700 dark:hover:bg-orange-900/40 dark:hover:text-orange-300 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-gray-600 dark:disabled:hover:text-zinc-300"
           >
-            <svg  width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <!-- Shield shape for "Protection/Filtering" -->
-  <path d="M12 2L3 7V12C3 16.4183 6.83929 20.1607 12 22C17.1607 20.1607 21 16.4183 21 12V7L12 2Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- X mark inside -->
-  <path d="M10 10L14 14M14 10L10 14" stroke="#f87171" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>
-            <span v-if="selectedIds.size > 0" class="text-xs font-bold">{{ selectedIds.size }}</span>
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 2L3 7V12C3 16.4183 6.83929 20.1607 12 22C17.1607 20.1607 21 16.4183 21 12V7L12 2Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M10 10L14 14M14 10L10 14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span class="hidden @[24rem]:inline text-xs">Spam</span>
+            <span v-if="selectedIds.size > 1" class="text-xs font-bold">{{ selectedIds.size }}</span>
           </button>
 
 
@@ -870,18 +961,27 @@ async function scrollToSelectedMessage() {
         </div>
       </div>
       <div ref="messageListRef"  class="flex-1 overflow-y-auto relative">
-        <div v-if="isLoading" class="p-8 text-center text-gray-500 dark:text-zinc-400">Searching...</div>
+        <div v-if="isLoading" class="p-8 text-center text-gray-500 dark:text-zinc-400">Recherche…</div>
         <div v-else-if="error" class="p-8 text-center text-red-500">{{ error }}</div>
 
         <ul v-else class="divide-y divide-gray-100 dark:divide-zinc-800">
           <li v-for="(msg, index) in messages" :key="msg.id"
-           :data-id="msg.id"
+           :data-id="msg.id" :data-open="msg.id === openThreadId || undefined"
+           @mouseenter="enterRow(msg, $event.currentTarget)" @mouseleave="leaveRow()"
+           :aria-describedby="hoverPreview.visible && hoverPreview.msg?.id === msg.id ? 'thread-hover-preview' : undefined"
           @click="handleRowClick($event, msg, index)"
             @dblclick="selectMessage(msg.id)"
-            class="relative p-4 pl-6 cursor-pointer transition-colors border-l-4 group select-none" :class="[
+            @mousedown.middle.prevent
+            @auxclick.prevent="$event.button === 1 && openRowInTab(msg, index)"
+            class="relative cursor-pointer transition-colors border-l-4 group select-none" :class="[
+              density === 'compact' ? 'px-3 py-1.5 pl-6' : 'p-4 pl-6',
               // 1. STYLE SÉLECTIONNÉ
               selectedIds.has(msg.id)
                 ? 'bg-blue-100 dark:bg-blue-900/40 border-blue-500'
+
+                // 1 bis. FIL OUVERT DANS L'ONGLET ACTIF
+                : msg.id === openThreadId
+                  ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-500 hover:bg-blue-100 dark:hover:bg-blue-900/40'
 
                 // 2. STYLE NON LU
                 : msg.tags.includes('unread')
@@ -894,27 +994,41 @@ async function scrollToSelectedMessage() {
             <div v-if="msg.tags.includes('unread') && !selectedIds.has(msg.id)"
               class="absolute left-1.5 top-1/2 -translate-y-1/2 w-2 h-2 bg-blue-500 rounded-full"></div>
 
-            <div class="flex justify-between items-start mb-1 gap-2">
+            <div class="flex justify-between items-start gap-2" :class="density === 'compact' ? '' : 'mb-1'">
+              <span v-if="density === 'compact'" class="w-40 shrink-0 truncate text-xs pt-0.5"
+                :class="msg.tags.includes('unread') ? 'text-gray-900 dark:text-zinc-100 font-semibold' : 'text-gray-600 dark:text-zinc-400'"
+                data-compact-from>{{ msg.from.replace(/\s*<[^>]*>\s*$/, '') || msg.from }}</span>
               <div class="truncate text-sm flex-1"
                 :class="msg.tags.includes('unread') ? 'font-bold text-gray-900 dark:text-zinc-100' : 'font-normal text-gray-700 dark:text-zinc-300'">
+                <span v-if="msg.tags.includes('flagged')" class="mr-1 text-amber-500" title="Suivi" aria-label="Suivi">★</span>
                 <span v-if="msg.tags.includes('muted')" class="mr-1" title="Fil en sourdine" aria-label="En sourdine">🔕</span>{{ msg.subject }}
               </div>
 
-              <div class="text-xs whitespace-nowrap"
+              <div class="text-xs whitespace-nowrap flex items-center gap-1"
                 :class="msg.tags.includes('unread') ? 'text-blue-600 dark:text-blue-400 font-semibold' : 'text-gray-600 dark:text-zinc-400'">
+                <span v-if="msg.has_attachments" title="Pièces jointes" aria-label="Pièces jointes" data-attachment-icon>📎</span>
                 {{ msg.date }}
               </div>
             </div>
 
-            <div class="text-xs truncate"
+            <div v-if="density !== 'compact'" class="text-xs truncate"
               :class="msg.tags.includes('unread') ? 'text-gray-700 dark:text-zinc-300' : 'text-gray-600 dark:text-zinc-400'">
               {{ msg.from }}
             </div>
+
+            <div v-if="density !== 'compact' && visibleTags(msg.tags).length" class="flex flex-wrap gap-1 mt-1" data-tag-chips>
+              <span v-for="chip in visibleTags(msg.tags)" :key="chip.tag" :title="chip.tag"
+                class="px-1.5 py-px rounded text-[11px] leading-4 max-w-[12rem] truncate"
+                :class="chip.list ? 'bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200' : 'bg-gray-200 text-gray-700 dark:bg-zinc-700 dark:text-zinc-200'">
+                {{ chip.label }}
+              </span>
+            </div>
+
           </li>
         </ul>
 
         <div v-if="messages.length === 0 && !isLoading" class="p-8 text-center text-gray-500 dark:text-zinc-400">
-          No messages found in this folder.
+          Aucun message ici.
         </div>
       </div>
     </section>
@@ -922,13 +1036,13 @@ async function scrollToSelectedMessage() {
     <!-- Splitter 2 -->
     <div
       class="w-1 bg-gray-200 dark:bg-zinc-800 hover:bg-blue-500 hover:w-1 cursor-col-resize z-10 transition-colors flex-shrink-0"
-      @mousedown="startDrag('pane2')"></div>
+      @mousedown="startDrag('pane2')" @dblclick="resetPane('pane2')" title="Glisser pour redimensionner, double-clic pour la largeur par défaut"></div>
 
     <!-- Volet 3: Vue du Thread & Message -->
      <main class="flex-1 min-w-[300px] flex flex-col bg-white dark:bg-zinc-950 border-l border-gray-200 dark:border-zinc-800 overflow-hidden relative">
 
       <!-- Tab Bar -->
-      <div v-if="openTabs.length" class="flex overflow-x-auto bg-gray-100 dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800">
+      <div v-if="openTabs.length" role="tablist" aria-label="Onglets" class="flex overflow-x-auto bg-gray-100 dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800">
         <!-- 
           AJOUT : @contextmenu.prevent pour intercepter le clic droit 
         -->
@@ -936,11 +1050,16 @@ async function scrollToSelectedMessage() {
           v-for="tab in openTabs" 
           :key="tab.id" 
           @click="activeTabId = tab.id"
+          @dblclick="tab.preview = false"
+          @mousedown.middle.prevent
+          @auxclick.prevent="$event.button === 1 && (tab.preview = false)"
+          role="tab" tabindex="0" :aria-selected="activeTabId === tab.id"
+          @keydown.enter.prevent="activeTabId = tab.id"
           @contextmenu.prevent="openContextMenu($event, tab.id)"
           :class="['flex items-center px-3 py-2 text-xs cursor-pointer border-r border-gray-200 dark:border-zinc-800 transition-colors min-w-fit select-none',
             activeTabId === tab.id ? 'bg-white dark:bg-zinc-950 text-blue-600 dark:text-blue-400' : 'text-gray-600 hover:bg-gray-200 dark:hover:bg-zinc-800 dark:text-zinc-400']"
         >
-          <span class="truncate max-w-[150px]">{{ tab.title }}</span>
+          <span class="truncate max-w-[150px]" :class="{ italic: tab.preview }" :title="tab.preview ? `${tab.title} (aperçu : double-cliquez dans la liste pour le garder)` : tab.title">{{ tab.title }}</span>
           <button @click.stop="closeTab(tab.id)" class="ml-2 hover:text-red-500">×</button>
         </div>
       </div>
@@ -957,6 +1076,7 @@ async function scrollToSelectedMessage() {
             <!-- Gardez vos props telles quelles -->
             <MailDetail 
               v-if="tab.type === 'VIEW'" 
+              :key="tab.threadId"
               :message-id="tab.threadId!" 
               :exclude="searchQuery.includes('tag:deleted') || searchQuery.includes('tag:spam')"
               @mark-as-read="markAsRead"
@@ -983,7 +1103,7 @@ async function scrollToSelectedMessage() {
           </div>
         </template>
         <div v-else class="h-full flex items-center justify-center text-gray-500 italic p-8 text-center dark:text-zinc-400">
-          Double-click a thread to read its messages
+          Cliquez sur un fil pour le lire. Double-clic ou clic du milieu pour le garder dans un onglet.
         </div>
       </div>
 
@@ -1022,6 +1142,7 @@ async function scrollToSelectedMessage() {
 
     </main>
     <ShortcutsHelp v-if="showShortcutsHelp" @close="showShortcutsHelp = false" />
+    <ThreadHoverPreview :state="hoverPreview" :width="hoverPreviewWidth" />
 
   </div>
 </template>

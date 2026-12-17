@@ -145,6 +145,12 @@ pub struct Message {
     pub tags: Vec<String>,
     pub is_read: bool,
     pub has_attachments: bool,
+    /// Messages in the thread and date of the latest one: together they tell
+    /// when the thread changed (used to refresh its preview).
+    #[serde(default)]
+    pub total: i64,
+    #[serde(default)]
+    pub timestamp: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -179,7 +185,7 @@ impl NotMuchWrapper {
         let output = Command::new("notmuch").arg("count").arg(query).output()?;
 
         if !output.status.success() {
-            return Err("notmuch count failed".into());
+            return Err("notmuch count a échoué".into());
         }
 
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -187,7 +193,7 @@ impl NotMuchWrapper {
         // notmuch count returns a simple number as a string
         let count = stdout
             .parse::<usize>()
-            .map_err(|_| "Failed to parse count result as number")?;
+            .map_err(|_| "Résultat de notmuch count illisible")?;
 
         Ok(count)
     }
@@ -221,7 +227,7 @@ impl NotMuchWrapper {
 
         if !output.status.success() {
             let err = String::from_utf8_lossy(&output.stderr);
-            return Err(format!("notmuch search failed: {}", err).into());
+            return Err(format!("La recherche notmuch a échoué : {}", err).into());
         }
 
         let stdout = String::from_utf8_lossy(&output.stdout);
@@ -457,7 +463,7 @@ impl NotMuchWrapper {
             .spawn()?;
 
         // 2. Create an async buffered reader from the stdout handle
-        let stdout_handle = child.stdout.take().ok_or("Failed to open stdout")?;
+        let stdout_handle = child.stdout.take().ok_or("Impossible de lire la sortie de notmuch-addrlookup")?;
         let reader = tokio::io::BufReader::new(stdout_handle);
         let mut lines = reader.lines(); // Fourni par le trait AsyncBufReadExt
 
@@ -883,6 +889,8 @@ mod tests {
             tags: vec![],
             is_read: true,
             has_attachments: false,
+            total: 1,
+            timestamp: 0,
         };
         let html = prepare_reply_body(&original);
         for expected in ["<b>De: </b> Alice", "<b>À: </b> Bob", "<b>Objet: </b>Rapport<", "<p>Contenu</p>"] {

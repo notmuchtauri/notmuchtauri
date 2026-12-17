@@ -54,12 +54,12 @@ onMounted(async () => {
 
 <template>
   <div class="mail-detail">
-    <div v-if="loading">Loading message...</div>
+    <div v-if="loading" class="p-4 text-sm text-gray-600 dark:text-zinc-400">Chargement du fil…</div>
     <div v-else-if="error" class="error">{{ error }}</div>
     <div v-else-if="message" class="content">
       <ThreadView :threads="message" :thread-id="messageId" />
     </div>
-    <div v-else>No message selected</div>
+    <div v-else class="p-4 text-sm text-gray-600 dark:text-zinc-400">Aucun fil sélectionné.</div>
   </div>
 </template>
 

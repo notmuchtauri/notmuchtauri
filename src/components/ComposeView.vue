@@ -300,6 +300,7 @@ import { ref, reactive, onMounted, onUnmounted, nextTick } from 'vue'
 import { invoke } from '@tauri-apps/api/core' // Tauri v2
 import { open } from '@tauri-apps/plugin-dialog' // API native pour ouvrir l'explorateur de fichiers
 import { defaultDialogDir } from '../utils/dialogDir'
+import { sanitizeQuotedHtml } from '../utils/emailHtml'
 
 import { useEditor, EditorContent } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
@@ -577,12 +578,12 @@ const init = async () => {
     if (!props.isHtml) {
       form.body = `${props.message?.textBody}`
       if (editor.value) {
-        editor.value.commands.setContent(`${props.message?.textBody}`)
+        editor.value.commands.setContent(escapeHtml(props.message?.textBody ?? ''))
       }
     } else {
-      form.body = props.message?.htmlBody || ''
+      form.body = sanitizeQuotedHtml(props.message?.htmlBody || '')
       if (editor.value) {
-        editor.value.commands.setContent(`${props.message?.htmlBody} `)
+        editor.value.commands.setContent(form.body)
       }
 
     }
@@ -660,15 +661,15 @@ const init = async () => {
         if (!props.isHtml) {
           form.body = `${lead}\n${replyData.body}`
           if (editor.value) {
-            editor.value.commands.insertContent(`${escapeHtml(lead)}\n${replyData.body} `)
+            editor.value.commands.insertContent(`${escapeHtml(lead)}\n${escapeHtml(replyData.body)} `)
           }
         } else {
           const leadHtml = lead
             ? lead.split(/\n{2,}/).map(p => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')
             : '<p></p>'
-          form.body = leadHtml + replyData.bodyhtml
+          form.body = leadHtml + sanitizeQuotedHtml(replyData.bodyhtml)
           if (editor.value) {
-            editor.value.commands.setContent(leadHtml + replyData.bodyhtml)
+            editor.value.commands.setContent(form.body)
           }
 
         }
