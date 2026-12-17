@@ -460,6 +460,13 @@ const selectAll = () => {
 };
 
 // Fonction de clic gérant Shift et Ctrl/Cmd
+/** Clic du milieu sur une ligne : comme un double-clic (fil sélectionné, gardé dans son onglet). */
+function openRowInTab(msg: Message, index: number) {
+  selectedIds.value = new Set([msg.id]);
+  lastSelectedIndex.value = index;
+  selectMessage(msg.id);
+}
+
 const handleRowClick = (event: MouseEvent, msg: any, index: number) => {
   const newSelection = new Set(selectedIds.value);
 
@@ -964,6 +971,8 @@ async function scrollToSelectedMessage() {
            :aria-describedby="hoverPreview.visible && hoverPreview.msg?.id === msg.id ? 'thread-hover-preview' : undefined"
           @click="handleRowClick($event, msg, index)"
             @dblclick="selectMessage(msg.id)"
+            @mousedown.middle.prevent
+            @auxclick.prevent="$event.button === 1 && openRowInTab(msg, index)"
             class="relative cursor-pointer transition-colors border-l-4 group select-none" :class="[
               density === 'compact' ? 'px-3 py-1.5 pl-6' : 'p-4 pl-6',
               // 1. STYLE SÉLECTIONNÉ
@@ -1042,6 +1051,8 @@ async function scrollToSelectedMessage() {
           :key="tab.id" 
           @click="activeTabId = tab.id"
           @dblclick="tab.preview = false"
+          @mousedown.middle.prevent
+          @auxclick.prevent="$event.button === 1 && (tab.preview = false)"
           role="tab" tabindex="0" :aria-selected="activeTabId === tab.id"
           @keydown.enter.prevent="activeTabId = tab.id"
           @contextmenu.prevent="openContextMenu($event, tab.id)"
@@ -1092,7 +1103,7 @@ async function scrollToSelectedMessage() {
           </div>
         </template>
         <div v-else class="h-full flex items-center justify-center text-gray-500 italic p-8 text-center dark:text-zinc-400">
-          Cliquez sur un fil pour le lire. Double-cliquez pour le garder dans un onglet.
+          Cliquez sur un fil pour le lire. Double-clic ou clic du milieu pour le garder dans un onglet.
         </div>
       </div>
 
