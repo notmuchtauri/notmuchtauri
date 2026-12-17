@@ -159,6 +159,15 @@
                 Transférer
               </button>
 
+              <button @click="replyFunction(message, message.subject, 'forward-attachment')" data-forward-attachment
+                title="Transférer le message d'origine intact, en pièce jointe (.eml)"
+                class="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-gray-600 bg-white hover:bg-gray-100 dark:text-zinc-400 dark:bg-zinc-800 dark:hover:bg-zinc-700 rounded-md transition-colors border border-gray-300 dark:border-zinc-700">
+                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                </svg>
+                Transférer en PJ
+              </button>
+
               <!-- NOUVEAUX BOUTONS -->
               
               <!-- Éditer comme nouveau (Icône Crayon/Document) -->
@@ -374,7 +383,7 @@ const props = defineProps({
 
 
 const replyFunction: (message: MessageDto, subject: string,
-  replyMode: 'reply' | 'reply-all' | 'forward' | 'new' | 'editasnew' | 'none',
+  replyMode: 'reply' | 'reply-all' | 'forward' | 'forward-attachment' | 'new' | 'editasnew' | 'none',
   initialText?: string
 ) => void = inject(/* key */ 'replyFunction')!
 

@@ -332,7 +332,7 @@ onMounted(async () => {
 interface Tab {
   id: string;
   type: 'VIEW' | 'COMPOSE' | 'SUMMARY' | 'OUTBOX';
-  replyMode: 'reply' | 'reply-all' | 'forward' | 'new' | 'editasnew' |'none';
+  replyMode: 'reply' | 'reply-all' | 'forward' | 'forward-attachment' | 'new' | 'editasnew' |'none';
   title: string;
   threadId?: string; // For VIEW
   originalMessageId?: string; // For COMPOSE (to know who we are replying to)
@@ -393,12 +393,12 @@ const openThreadId = computed(() => {
 
 /** Titre d'onglet de rédaction : préfixe du mode suivi du sujet. */
 function composeTitle(mode: Tab['replyMode'], subject: string): string {
-  const prefix = { reply: 'Re', 'reply-all': 'Re (tous)', forward: 'Tr', editasnew: 'Modifier', new: '', none: '' }[mode];
+  const prefix = { reply: 'Re', 'reply-all': 'Re (tous)', forward: 'Tr', 'forward-attachment': 'Tr (PJ)', editasnew: 'Modifier', new: '', none: '' }[mode];
   const clean = subject?.trim() || 'Sans objet';
   return prefix ? `${prefix} : ${clean}` : clean;
 }
 
-const openReply = (message: MessageDto, subject: string, replyMode: 'reply' | 'reply-all' | 'forward' | 'editasnew'| 'new' | 'none',
+const openReply = (message: MessageDto, subject: string, replyMode: 'reply' | 'reply-all' | 'forward' | 'forward-attachment' | 'editasnew'| 'new' | 'none',
   initialText?: string
 ) => {
   const newId = crypto.randomUUID();
@@ -716,7 +716,7 @@ function latestMessageOfActiveThread(): MessageDto | undefined {
   return all.reduce<MessageDto | undefined>((a, m) => (!a || m.timestamp > a.timestamp ? m : a), undefined);
 }
 
-function replyFromKeyboard(mode: 'reply' | 'reply-all' | 'forward') {
+function replyFromKeyboard(mode: 'reply' | 'reply-all' | 'forward' | 'forward-attachment') {
   const msg = latestMessageOfActiveThread();
   if (msg) openReply(msg, msg.subject, mode);
 }
@@ -742,6 +742,7 @@ useKeyboardShortcuts({
   reply: () => replyFromKeyboard('reply'),
   replyAll: () => replyFromKeyboard('reply-all'),
   forward: () => replyFromKeyboard('forward'),
+  forwardAttachment: () => replyFromKeyboard('forward-attachment'),
   focusSearch: () => { searchInputRef.value?.focus(); searchInputRef.value?.select(); },
   closeTab: () => { if (activeTabId.value) { threadsByTab.delete(activeTabId.value); closeTab(activeTabId.value); } },
   nextTab: () => cycleTab(1),

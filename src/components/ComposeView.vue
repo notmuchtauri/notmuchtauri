@@ -3,7 +3,7 @@
     <!-- Header/Topbar -->
     <div class="flex items-center justify-between px-4 py-3 bg-gray-50 border-b border-gray-200 dark:bg-zinc-800/50 dark:border-zinc-800">
       <h2 class="text-lg font-semibold text-gray-700 dark:text-zinc-300">
-        {{ replyMode === 'forward' ? 'Transférer' : replyMode === 'reply' ? 'Répondre' : replyMode === 'new' ? 'Nouveau message' : 'Répondre à tous' }}
+        {{ replyMode === 'forward' ? 'Transférer' : replyMode === 'forward-attachment' ? 'Transférer en pièce jointe' : replyMode === 'reply' ? 'Répondre' : replyMode === 'new' ? 'Nouveau message' : 'Répondre à tous' }}
       </h2>
       <div class="space-x-2">
         <button @click="close"
@@ -398,6 +398,8 @@ interface AttachmentUI {
   path: string
   name: string
   isPart: boolean
+  /** Message entier joint en message/rfc822 (transfert en pièce jointe). */
+  isMessage?: boolean
   messageId?: string
   part?: number
 
@@ -406,7 +408,7 @@ interface AttachmentUI {
 // Props
 const props = defineProps<{
   messageId: string
-  replyMode: 'reply' | 'reply-all' | 'forward' | 'editasnew' | 'new' | 'none'
+  replyMode: 'reply' | 'reply-all' | 'forward' | 'forward-attachment' | 'editasnew' | 'new' | 'none'
   tabsId: string,
   isHtml: boolean,
   message: MessageDto | null
@@ -430,7 +432,9 @@ const storedFormat = (): 'html' | 'text' | null => {
     return null
   }
 }
-const htmlMode = ref(props.replyMode === 'new' ? storedFormat() !== 'text' : props.isHtml)
+/** Transfert en pièce jointe : corps vide, le message d'origine part en .eml. */
+const forwardAsAttachment = props.replyMode === 'forward-attachment'
+const htmlMode = ref(props.replyMode === 'new' || forwardAsAttachment ? storedFormat() !== 'text' : props.isHtml)
 
 const emit = defineEmits<{
   (e: 'close', id: string): void
@@ -934,7 +938,7 @@ let htmlSnapshot: { html: string, text: string } | null = null
 
 const setFormat = async (html: boolean) => {
   if (!editor.value || html === htmlMode.value) return
-  if (props.replyMode === 'new') {
+  if (props.replyMode === 'new' || forwardAsAttachment) {
     try { localStorage.setItem(FORMAT_KEY, html ? 'html' : 'text') } catch { /* stockage indisponible */ }
   }
   closeToolbarMenus()
@@ -1120,7 +1124,8 @@ const init = async () => {
         }
         const replyData: any = await invoke('get_reply_data', {
           messageId: props.messageId,
-          replyMode: props.replyMode,
+          // Sujet « Fwd: » et References comme un transfert intégré.
+          replyMode: forwardAsAttachment ? 'forward' : props.replyMode,
           message: mess
         })
 
@@ -1146,12 +1151,18 @@ const init = async () => {
         form.subject = replyData.subject || ''
         // En-têtes de fil : la réponse rejoint la conversation ; un transfert
         // n'a que References (rangé localement dans le fil d'origine).
-        if (props.replyMode === 'reply' || props.replyMode === 'reply-all' || props.replyMode === 'forward') {
-          threadHeaders.inReplyTo = props.replyMode === 'forward' ? '' : replyData.inReplyTo || ''
+        if (['reply', 'reply-all', 'forward', 'forward-attachment'].includes(props.replyMode)) {
+          threadHeaders.inReplyTo = props.replyMode === 'reply' || props.replyMode === 'reply-all' ? replyData.inReplyTo || '' : ''
           threadHeaders.references = replyData.references || ''
         }
         const lead = props.initialText?.trim() ?? ''
-        if (!htmlMode.value) {
+        if (forwardAsAttachment) {
+          // Rien à citer : le message d'origine est joint tel quel.
+          form.body = ''
+          editor.value?.commands.setContent('<p></p>')
+          const name = `${(props.message?.subject || 'message').trim() || 'message'}.eml`
+          attachments.value.push({ path: name, name, isPart: false, isMessage: true, messageId: props.messageId })
+        } else if (!htmlMode.value) {
           form.body = `${lead}\n${replyData.body}`
           editor.value?.commands.setContent(plainLinesToHtml(form.body.split('\n')))
         } else {
@@ -1342,7 +1353,8 @@ const sendEmail = async () => {
       path: file.path,
       isPart: file.isPart,
       partId: file.isPart ? file.part : -1,
-      messageId: file.isPart ? file.messageId : '',
+      messageId: file.isPart || file.isMessage ? file.messageId : '',
+      isMessage: !!file.isMessage,
       // On passe null (ou undefined) car le backend Rust a "Option<String>"
       // Optionnel: On pourrait utiliser un package NPM "mime-types" côté JS, 
       // ou laisser le Backend Rust deviner le mimetype (recommandé).
@@ -1366,8 +1378,8 @@ const sendEmail = async () => {
       inReplyTo: threadHeaders.inReplyTo || null,
       references: threadHeaders.references || null,
       // Message d'origine marqué « répondu » / « transféré » une fois parti.
-      markOriginal: props.messageId && ['reply', 'reply-all', 'forward'].includes(props.replyMode)
-        ? { messageId: props.messageId, tag: props.replyMode === 'forward' ? 'passed' : 'replied' }
+      markOriginal: props.messageId && ['reply', 'reply-all', 'forward', 'forward-attachment'].includes(props.replyMode)
+        ? { messageId: props.messageId, tag: props.replyMode === 'reply' || props.replyMode === 'reply-all' ? 'replied' : 'passed' }
         : null,
       from: fromAddress,
       to: splitEmails(form.to),
