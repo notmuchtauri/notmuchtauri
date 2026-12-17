@@ -711,7 +711,7 @@ async function scrollToSelectedMessage() {
       :style="{ width: pane1Width + 'px' }">
       <!-- Search Section (NOW AT THE TOP) -->
       <div class="p-4 border-b border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
-        <div class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Search</div>
+        <div class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2 dark:text-zinc-400">Search</div>
         <div class="flex gap-2">
           <input ref="searchInputRef" v-model="searchQuery" @keyup.enter="searchResetPage()" placeholder="Search messages..."
             class="w-full px-3 py-2 text-sm border rounded-md bg-gray-50 dark:bg-zinc-900 border-gray-300 dark:border-zinc-700 focus:ring-2 focus:ring-blue-500 outline-none" />
@@ -721,8 +721,8 @@ async function scrollToSelectedMessage() {
           </button>
           <button v-if="config?.llm?.api_url && config?.llm?.model" type="button" data-natural-toggle
             @click="naturalSearchOpen = !naturalSearchOpen"
-            :class="naturalSearchOpen ? 'bg-violet-600 text-white' : 'bg-violet-50 text-violet-700 hover:bg-violet-100'"
-            class="px-2 py-2 rounded-md border border-violet-200 text-sm" title="Recherche en langage naturel (IA)">✨</button>
+            :class="naturalSearchOpen ? 'bg-violet-600 text-white' : 'bg-violet-50 text-violet-700 hover:bg-violet-100 dark:bg-violet-900/30 dark:text-violet-300 dark:hover:bg-violet-900/50'"
+            class="px-2 py-2 rounded-md border border-violet-200 text-sm dark:border-violet-800" title="Recherche en langage naturel (IA)">✨</button>
         </div>
         <NaturalSearch v-if="naturalSearchOpen" @run="runNaturalSearch" />
       </div>
@@ -748,7 +748,7 @@ async function scrollToSelectedMessage() {
           <FolderTree :nodes="folderTree" :selected-path="currentPath" @folder-selected="onFolderSelected" />
           <button v-if="outboxCount" type="button" data-outbox-indicator
             class="mx-3 mt-2 w-[calc(100%-1.5rem)] flex items-center gap-2 px-2 py-1.5 text-xs rounded-md border"
-            :class="outboxStopped ? 'border-red-200 bg-red-50 text-red-700' : 'border-amber-200 bg-amber-50 text-amber-800'"
+            :class="outboxStopped ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-900/30 dark:text-red-300' : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-900/30 dark:text-amber-300'"
             title="Messages non envoyés : réseau ou serveur indisponible" @click="openOutboxTab">
             📤 Envoi en attente ({{ outboxCount }})<span v-if="outboxStopped" class="ml-auto">{{ outboxStopped }} en échec</span>
           </button>
@@ -756,7 +756,7 @@ async function scrollToSelectedMessage() {
             :favorites="config?.favorite_lists ?? []"
             @favorites-changed="favs => { if (config) config.favorite_lists = favs }"
             @select="onListSelected" @changed="onListChanged" @compose="openComposePrefilled" />
-          <div v-if="isScanning" class="p-4 text-center text-xs text-gray-500">Scanning folders...</div>
+          <div v-if="isScanning" class="p-4 text-center text-xs text-gray-500 dark:text-zinc-400">Scanning folders...</div>
           <div v-else-if="error" class="p-4 text-center text-xs text-red-500">{{ error }}</div>
         </div>
       </div>
@@ -817,7 +817,7 @@ async function scrollToSelectedMessage() {
           <button 
             title="Supprimer"
             @click="deleteThread"
-            class="flex items-center gap-1 p-1.5 text-red-600 bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/40 rounded transition-colors"
+            class="flex items-center gap-1 p-1.5 text-red-600 bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/40 rounded transition-colors dark:text-red-400"
           >
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -828,7 +828,7 @@ async function scrollToSelectedMessage() {
           <button 
             title="Spam"
             @click="spamThread"
-            class="flex items-center gap-1 p-1.5 text-orange-600 bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/40 rounded transition-colors"
+            class="flex items-center gap-1 p-1.5 text-orange-600 bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/40 rounded transition-colors dark:text-orange-400"
           >
             <svg  width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
   <!-- Shield shape for "Protection/Filtering" -->
@@ -870,7 +870,7 @@ async function scrollToSelectedMessage() {
         </div>
       </div>
       <div ref="messageListRef"  class="flex-1 overflow-y-auto relative">
-        <div v-if="isLoading" class="p-8 text-center text-gray-500">Searching...</div>
+        <div v-if="isLoading" class="p-8 text-center text-gray-500 dark:text-zinc-400">Searching...</div>
         <div v-else-if="error" class="p-8 text-center text-red-500">{{ error }}</div>
 
         <ul v-else class="divide-y divide-gray-100 dark:divide-zinc-800">
@@ -888,7 +888,7 @@ async function scrollToSelectedMessage() {
                   ? 'bg-white dark:bg-zinc-800/80 border-transparent hover:bg-gray-50 dark:hover:bg-zinc-700'
 
                   // 3. STYLE LU
-                  : 'bg-gray-50/50 dark:bg-zinc-900 border-transparent hover:bg-gray-100 dark:hover:bg-zinc-800 text-gray-500 dark:text-gray-400'
+                  : 'bg-gray-50/50 dark:bg-zinc-900 border-transparent hover:bg-gray-100 dark:hover:bg-zinc-800 text-gray-700 dark:text-zinc-300'
             ]">
             <!-- Indicateur Point Bleu (Unread) -->
             <div v-if="msg.tags.includes('unread') && !selectedIds.has(msg.id)"
@@ -896,24 +896,24 @@ async function scrollToSelectedMessage() {
 
             <div class="flex justify-between items-start mb-1 gap-2">
               <div class="truncate text-sm flex-1"
-                :class="msg.tags.includes('unread') ? 'font-bold text-gray-900 dark:text-zinc-100' : 'font-medium'">
+                :class="msg.tags.includes('unread') ? 'font-bold text-gray-900 dark:text-zinc-100' : 'font-normal text-gray-700 dark:text-zinc-300'">
                 <span v-if="msg.tags.includes('muted')" class="mr-1" title="Fil en sourdine" aria-label="En sourdine">🔕</span>{{ msg.subject }}
               </div>
 
               <div class="text-xs whitespace-nowrap"
-                :class="msg.tags.includes('unread') ? 'text-blue-600 dark:text-blue-400 font-semibold' : 'text-gray-400 dark:text-zinc-500'">
+                :class="msg.tags.includes('unread') ? 'text-blue-600 dark:text-blue-400 font-semibold' : 'text-gray-600 dark:text-zinc-400'">
                 {{ msg.date }}
               </div>
             </div>
 
             <div class="text-xs truncate"
-              :class="msg.tags.includes('unread') ? 'text-gray-700 dark:text-zinc-300' : 'text-gray-400 dark:text-zinc-500'">
+              :class="msg.tags.includes('unread') ? 'text-gray-700 dark:text-zinc-300' : 'text-gray-600 dark:text-zinc-400'">
               {{ msg.from }}
             </div>
           </li>
         </ul>
 
-        <div v-if="messages.length === 0 && !isLoading" class="p-8 text-center text-gray-400">
+        <div v-if="messages.length === 0 && !isLoading" class="p-8 text-center text-gray-500 dark:text-zinc-400">
           No messages found in this folder.
         </div>
       </div>
@@ -938,7 +938,7 @@ async function scrollToSelectedMessage() {
           @click="activeTabId = tab.id"
           @contextmenu.prevent="openContextMenu($event, tab.id)"
           :class="['flex items-center px-3 py-2 text-xs cursor-pointer border-r border-gray-200 dark:border-zinc-800 transition-colors min-w-fit select-none',
-            activeTabId === tab.id ? 'bg-white dark:bg-zinc-950 text-blue-600' : 'text-gray-500 hover:bg-gray-200 dark:hover:bg-zinc-800']"
+            activeTabId === tab.id ? 'bg-white dark:bg-zinc-950 text-blue-600 dark:text-blue-400' : 'text-gray-600 hover:bg-gray-200 dark:hover:bg-zinc-800 dark:text-zinc-400']"
         >
           <span class="truncate max-w-[150px]">{{ tab.title }}</span>
           <button @click.stop="closeTab(tab.id)" class="ml-2 hover:text-red-500">×</button>
@@ -982,7 +982,7 @@ async function scrollToSelectedMessage() {
             />
           </div>
         </template>
-        <div v-else class="h-full flex items-center justify-center text-gray-400 italic p-8 text-center">
+        <div v-else class="h-full flex items-center justify-center text-gray-500 italic p-8 text-center dark:text-zinc-400">
           Double-click a thread to read its messages
         </div>
       </div>

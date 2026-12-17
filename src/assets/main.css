@@ -1,6 +1,15 @@
 @import "tailwindcss";
 @plugin '@tailwindcss/typography';
 
+/* Champs de formulaire partagés (paramètres, tâches, événements, règles, copilote). */
+@layer components {
+  .form-input {
+    @apply w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-gray-900 placeholder:text-gray-500
+      focus:border-blue-500 focus:ring-2 focus:ring-blue-500/30 focus:outline-none
+      dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100 dark:placeholder:text-zinc-400;
+  }
+}
+
 :root {
   font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
 }

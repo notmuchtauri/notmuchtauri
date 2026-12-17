@@ -3,10 +3,10 @@
     <!-- Bouton pour ouvrir la modale -->
     <button 
       @click="openModal" 
-      class="flex items-center px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors"
+      class="flex items-center px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors dark:text-zinc-300 dark:bg-zinc-900 dark:border-zinc-700 dark:hover:bg-zinc-800"
       title="Paramètres"
     >
-      <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <svg class="w-4 h-4 text-gray-500 dark:text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
       </svg>
@@ -28,7 +28,7 @@
           <!-- Header -->
           <div class="px-6 py-4 border-b border-gray-200 dark:border-zinc-800 flex justify-between items-center bg-gray-50 dark:bg-zinc-950">
             <h2 class="text-lg font-bold text-gray-800 dark:text-zinc-100">Configuration de l'application</h2>
-            <button @click="closeModal" class="text-gray-400 hover:text-gray-600 dark:hover:text-zinc-300">
+            <button @click="closeModal" class="text-gray-500 hover:text-gray-600 dark:hover:text-zinc-300 dark:text-zinc-400">
               <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
             </button>
           </div>
@@ -38,7 +38,7 @@
             
             <!-- Section : Paramètres Généraux -->
             <section>
-              <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4 border-b pb-2 dark:border-zinc-800">Paramètres Généraux</h3>
+              <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4 border-b pb-2 dark:border-zinc-800 dark:text-zinc-400">Paramètres Généraux</h3>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                <div>
                   <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1">Fichier de configuration mbsync</label>
@@ -73,14 +73,14 @@
                 <label class="md:col-span-2 flex items-center gap-2 text-sm text-gray-700 dark:text-zinc-300" data-setting-notifications>
                   <input v-model="notificationsEnabled" type="checkbox" />
                   Notifications de bureau pour les nouveaux messages
-                  <span class="text-xs text-gray-500">(boîte de réception, hors listes de diffusion et fils en sourdine)</span>
+                  <span class="text-xs text-gray-500 dark:text-zinc-400">(boîte de réception, hors listes de diffusion et fils en sourdine)</span>
                 </label>
               </div>
             </section>
 
             <!-- Section : Paramètres IA (LLM) -->
             <section>
-              <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4 border-b pb-2 dark:border-zinc-800">Intelligence Artificielle (LLM)</h3>
+              <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4 border-b pb-2 dark:border-zinc-800 dark:text-zinc-400">Intelligence Artificielle (LLM)</h3>
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4" v-if="localConfig.llm">
                 <div class="md:col-span-2">
                   <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1">URL de l'API</label>
@@ -105,14 +105,14 @@
             <!-- Section : Raccourcis Texte -->
             <section>
               <div class="flex justify-between items-center mb-4 border-b pb-2 dark:border-zinc-800">
-                <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Raccourcis Texte</h3>
-                <button @click="addShortcut" class="text-xs flex items-center text-blue-600 hover:text-blue-700 bg-blue-50 px-2 py-1 rounded transition-colors">
+                <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider dark:text-zinc-400">Raccourcis Texte</h3>
+                <button @click="addShortcut" class="text-xs flex items-center text-blue-600 hover:text-blue-700 bg-blue-50 px-2 py-1 rounded transition-colors dark:text-blue-400 dark:bg-blue-900/30">
                   <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
                   Ajouter un raccourci
                 </button>
               </div>
 
-              <div v-if="!localConfig.shortcuts || localConfig.shortcuts.length === 0" class="text-sm text-gray-500 italic">
+              <div v-if="!localConfig.shortcuts || localConfig.shortcuts.length === 0" class="text-sm text-gray-500 italic dark:text-zinc-400">
                 Aucun raccourci configuré.
               </div>
 
@@ -132,7 +132,7 @@
                   </div>
                   <button 
                     @click="removeShortcut(index)"
-                    class="mt-5 text-gray-400 hover:text-red-500 p-1 rounded transition-colors"
+                    class="mt-5 text-gray-500 hover:text-red-500 p-1 rounded transition-colors dark:text-zinc-400"
                     title="Supprimer ce raccourci"
                   >
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -149,14 +149,14 @@
             <!-- Section : Comptes Email -->
             <section>
               <div class="flex justify-between items-center mb-4 border-b pb-2 dark:border-zinc-800">
-                <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Comptes configurés</h3>
-                <button @click="addAccount" class="text-xs flex items-center text-blue-600 hover:text-blue-700 bg-blue-50 px-2 py-1 rounded transition-colors">
+                <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider dark:text-zinc-400">Comptes configurés</h3>
+                <button @click="addAccount" class="text-xs flex items-center text-blue-600 hover:text-blue-700 bg-blue-50 px-2 py-1 rounded transition-colors dark:text-blue-400 dark:bg-blue-900/30">
                   <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
                   Ajouter un compte
                 </button>
               </div>
 
-              <div v-if="!localConfig.accounts || localConfig.accounts.length === 0" class="text-sm text-gray-500 italic">
+              <div v-if="!localConfig.accounts || localConfig.accounts.length === 0" class="text-sm text-gray-500 italic dark:text-zinc-400">
                 Aucun compte configuré.
               </div>
 
@@ -168,7 +168,7 @@
                 >
                   <button 
                     @click="removeAccount(index)"
-                    class="absolute top-2 right-2 text-gray-400 hover:text-red-500 p-1 rounded transition-colors"
+                    class="absolute top-2 right-2 text-gray-500 hover:text-red-500 p-1 rounded transition-colors dark:text-zinc-400"
                     title="Supprimer ce compte"
                   >
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -203,7 +203,7 @@
           <div class="px-6 py-4 border-t border-gray-200 dark:border-zinc-800 bg-gray-50 dark:bg-zinc-950 flex justify-end space-x-3">
             <button 
               @click="closeModal"
-              class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg transition-colors focus:outline-none"
+              class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg transition-colors focus:outline-none dark:text-zinc-300 dark:bg-zinc-900 dark:border-zinc-700 dark:hover:bg-zinc-800"
               :disabled="isSaving"
             >
               Annuler
@@ -376,8 +376,3 @@ const saveConfig = async () => {
   }
 };
 </script>
-
-<style scoped>
-.form-input {
-}
-</style>
