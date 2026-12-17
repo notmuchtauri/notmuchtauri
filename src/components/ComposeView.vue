@@ -197,45 +197,114 @@
         <div class="flex-1 border border-gray-300 rounded-md overflow-hidden bg-white flex flex-col dark:border-zinc-700 dark:bg-zinc-900">
 
           <!-- Barre d'outils Tiptap (Masquée si isHtml est faux) -->
-          <div v-if="props.isHtml && editor"
-            class="flex flex-wrap items-center gap-1 p-2 border-b border-gray-200 bg-gray-50 flex-shrink-0 z-20 dark:border-zinc-800 dark:bg-zinc-800/50">
-            <button @click="editor.chain().focus().toggleHeading({ level: 1 }).run()"
-              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('heading', { level: 1 }) }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 font-bold w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">H1</button>
-            <button @click="editor.chain().focus().toggleHeading({ level: 2 }).run()"
-              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('heading', { level: 2 }) }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 font-bold w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">H2</button>
-
-            <button @click="editor.chain().focus().toggleBold().run()"
-              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('bold') }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 font-bold w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">B</button>
-            <button @click="editor.chain().focus().toggleItalic().run()"
-              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('italic') }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 italic w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">I</button>
-            <button @click="editor.chain().focus().toggleStrike().run()"
-              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('strike') }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 line-through w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">S</button>
-            <div class="w-px h-5 bg-gray-300 mx-1 dark:bg-zinc-600"></div>
-            <button @click="editor.chain().focus().toggleBulletList().run()"
-              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('bulletList') }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">•</button>
-            <button @click="editor.chain().focus().toggleOrderedList().run()"
-              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('orderedList') }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">1.</button>
+          <div v-if="props.isHtml && editor" role="toolbar" aria-label="Mise en forme" data-compose-toolbar
+            class="relative flex flex-wrap items-center gap-0.5 p-1.5 border-b border-gray-200 bg-gray-50 flex-shrink-0 z-20 dark:border-zinc-800 dark:bg-zinc-800/50">
+            <button type="button" :class="tbClass(false)" title="Annuler (Ctrl+Z)" aria-label="Annuler"
+              :disabled="!editor.can().undo()" @click="editor.chain().focus().undo().run()">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 15 3 9l6-6M3 9h12a6 6 0 0 1 0 12h-3"/></svg>
+            </button>
+            <button type="button" :class="tbClass(false)" title="Rétablir (Ctrl+Maj+Z)" aria-label="Rétablir"
+              :disabled="!editor.can().redo()" @click="editor.chain().focus().redo().run()">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m15 15 6-6-6-6m6 6H9a6 6 0 0 0 0 12h3"/></svg>
+            </button>
             <div class="w-px h-5 bg-gray-300 mx-1 dark:bg-zinc-600"></div>
 
-            <select v-model="spellLanguage" class="text-xs border border-gray-300 rounded p-1 dark:border-zinc-700">
-              <option value="fr">Français</option>
-              <option value="en-US">English</option>
-            </select>
+            <button type="button" :class="tbClass(editor.isActive('heading', { level: 1 }))" class="font-bold" title="Titre 1" aria-label="Titre 1"
+              @click="editor.chain().focus().toggleHeading({ level: 1 }).run()">H1</button>
+            <button type="button" :class="tbClass(editor.isActive('heading', { level: 2 }))" class="font-bold" title="Titre 2" aria-label="Titre 2"
+              @click="editor.chain().focus().toggleHeading({ level: 2 }).run()">H2</button>
+            <div class="w-px h-5 bg-gray-300 mx-1 dark:bg-zinc-600"></div>
 
-            <button @click="checkSpelling" :disabled="isCheckingSpelling || !props.config?.lthostport"
-              class="px-3 py-1.5 text-sm bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-md transition-colors dark:bg-blue-900/30 dark:text-blue-300 dark:hover:bg-blue-900/50">
-              {{ isCheckingSpelling ? 'Vérification...' : "Vérifier l'orthographe" }}
+            <button type="button" :class="tbClass(editor.isActive('bold'))" class="font-bold" title="Gras (Ctrl+B)" aria-label="Gras"
+              @click="editor.chain().focus().toggleBold().run()">B</button>
+            <button type="button" :class="tbClass(editor.isActive('italic'))" class="italic font-serif" title="Italique (Ctrl+I)" aria-label="Italique"
+              @click="editor.chain().focus().toggleItalic().run()">I</button>
+            <button type="button" :class="tbClass(editor.isActive('underline'))" class="underline" title="Souligné (Ctrl+U)" aria-label="Souligné"
+              @click="editor.chain().focus().toggleUnderline().run()">U</button>
+            <button type="button" :class="tbClass(editor.isActive('strike'))" class="line-through" title="Barré" aria-label="Barré"
+              @click="editor.chain().focus().toggleStrike().run()">S</button>
+
+            <!-- Couleur du texte -->
+            <div class="relative">
+              <button type="button" :class="tbClass(colorMenuOpen)" class="flex-col !gap-0" title="Couleur du texte" aria-label="Couleur du texte"
+                :aria-expanded="colorMenuOpen" @click.stop="colorMenuOpen = !colorMenuOpen">
+                <span class="leading-none font-semibold">A</span>
+                <span class="block w-4 h-1 rounded-sm" :style="{ backgroundColor: editor.getAttributes('textStyle').color || 'currentColor' }"></span>
+              </button>
+              <div v-if="colorMenuOpen" data-color-menu @click.stop
+                class="absolute left-0 top-full mt-1 z-30 flex gap-1 p-1.5 bg-white border border-gray-200 rounded-md shadow-lg dark:bg-zinc-900 dark:border-zinc-700">
+                <button v-for="c in TEXT_COLORS" :key="c.value" type="button" :title="c.label" :aria-label="c.label"
+                  class="w-5 h-5 rounded-full border border-gray-300 dark:border-zinc-600" :style="{ backgroundColor: c.value }"
+                  @click="applyColor(c.value)"></button>
+                <button type="button" title="Couleur par défaut" aria-label="Couleur par défaut"
+                  class="w-5 h-5 rounded-full border border-gray-300 text-[10px] leading-none text-gray-500 dark:border-zinc-600 dark:text-zinc-400"
+                  @click="applyColor(null)">×</button>
+              </div>
+            </div>
+            <button type="button" :class="tbClass(editor.isActive('highlight'))" title="Surligner" aria-label="Surligner"
+              @click="editor.chain().focus().toggleHighlight({ color: HIGHLIGHT_COLOR }).run()">
+              <span class="px-0.5 rounded-sm text-gray-900" :style="{ backgroundColor: HIGHLIGHT_COLOR }">ab</span>
+            </button>
+            <div class="w-px h-5 bg-gray-300 mx-1 dark:bg-zinc-600"></div>
+
+            <button v-for="a in ALIGNMENTS" :key="a.value" type="button" :class="tbClass(editor.isActive({ textAlign: a.value }))"
+              :title="a.label" :aria-label="a.label" @click="editor.chain().focus().setTextAlign(a.value).run()">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" :d="a.path"/></svg>
+            </button>
+            <div class="w-px h-5 bg-gray-300 mx-1 dark:bg-zinc-600"></div>
+
+            <button type="button" :class="tbClass(editor.isActive('bulletList'))" title="Liste à puces" aria-label="Liste à puces"
+              @click="editor.chain().focus().toggleBulletList().run()">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M9 6h11M9 12h11M9 18h11"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg>
+            </button>
+            <button type="button" :class="tbClass(editor.isActive('orderedList'))" title="Liste numérotée" aria-label="Liste numérotée"
+              @click="editor.chain().focus().toggleOrderedList().run()">1.</button>
+            <button type="button" :class="tbClass(editor.isActive('blockquote'))" title="Citation" aria-label="Citation"
+              @click="editor.chain().focus().toggleBlockquote().run()">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M7 7h4v4c0 3-1.5 5-4 6l-.7-1.2C7.8 15 8.5 13.7 8.6 12H7V7Zm8 0h4v4c0 3-1.5 5-4 6l-.7-1.2c1.5-.8 2.2-2.1 2.3-3.8H15V7Z"/></svg>
+            </button>
+            <div class="w-px h-5 bg-gray-300 mx-1 dark:bg-zinc-600"></div>
+
+            <button type="button" :class="tbClass(editor.isActive('link') || linkPopover.show)" title="Lien (Ctrl+K)" aria-label="Lien"
+              data-link-button @click.stop="openLinkPopover">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
+            </button>
+            <button type="button" :class="tbClass(false)" title="Insérer une image" aria-label="Insérer une image"
+              @click="imageInput?.click()">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path stroke-linejoin="round" d="m21 16-5-5-9 9"/></svg>
+            </button>
+            <input ref="imageInput" type="file" class="hidden" multiple :accept="INLINE_IMAGE_TYPES.join(',')" @change="onImageInput" />
+            <button type="button" :class="tbClass(false)" title="Effacer la mise en forme" aria-label="Effacer la mise en forme"
+              @click="clearFormatting">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 5h12M12 5l-3 14M4 20 20 4"/></svg>
             </button>
 
+            <div class="flex items-center gap-1 ml-auto">
+              <select v-model="spellLanguage" class="text-xs border border-gray-300 rounded p-1 dark:border-zinc-700">
+                <option value="fr">Français</option>
+                <option value="en-US">English</option>
+              </select>
+
+              <button type="button" @click="checkSpelling" :disabled="isCheckingSpelling || !props.config?.lthostport"
+                class="px-3 py-1.5 text-sm bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-md transition-colors dark:bg-blue-900/30 dark:text-blue-300 dark:hover:bg-blue-900/50">
+                {{ isCheckingSpelling ? 'Vérification...' : "Vérifier l'orthographe" }}
+              </button>
+            </div>
+
+            <!-- Popover de lien -->
+            <div v-if="linkPopover.show" data-link-popover @click.stop
+              class="absolute left-2 top-full mt-1 z-30 flex flex-wrap items-center gap-2 p-2 w-[min(28rem,calc(100%-1rem))] bg-white border border-gray-200 rounded-md shadow-lg dark:bg-zinc-900 dark:border-zinc-700">
+              <input ref="linkInput" v-model="linkPopover.url" type="text" inputmode="url" placeholder="https://… ou adresse e-mail"
+                aria-label="Adresse du lien" @keydown.enter.prevent="applyLink" @keydown.esc.prevent="closeLinkPopover(true)"
+                class="flex-1 min-w-0 px-2 py-1 text-sm border border-gray-300 rounded bg-transparent text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:text-zinc-100" />
+              <button type="button" class="px-2 py-1 text-xs text-white bg-blue-600 rounded hover:bg-blue-700" @click="applyLink">Appliquer</button>
+              <button v-if="linkPopover.editing" type="button" class="px-2 py-1 text-xs text-red-600 rounded hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/30" @click="removeLink">Retirer</button>
+              <button type="button" class="px-2 py-1 text-xs text-gray-600 rounded hover:bg-gray-100 dark:text-zinc-400 dark:hover:bg-zinc-800" @click="closeLinkPopover(true)">Annuler</button>
+              <p v-if="linkPopover.error" class="w-full text-xs text-red-600 dark:text-red-400">{{ linkPopover.error }}</p>
+            </div>
           </div>
-          
+          <div v-if="imageError" role="alert" data-image-error class="px-3 py-1 text-xs text-red-700 bg-red-50 border-b border-red-200 dark:text-red-300 dark:bg-red-900/30 dark:border-red-800">{{ imageError }}</div>
+
 
           <!-- ZONE DE TEXTE ET CALQUES (RELATIVE) -->
           <!-- ref="editorAreaRef" est appliqué ici pour calculer les coordonnées justes sous la toolbar -->
@@ -302,8 +371,12 @@ import { open } from '@tauri-apps/plugin-dialog' // API native pour ouvrir l'exp
 import { defaultDialogDir } from '../utils/dialogDir'
 import { sanitizeQuotedHtml } from '../utils/emailHtml'
 
-import { useEditor, EditorContent } from '@tiptap/vue-3'
+import { useEditor, EditorContent, Extension } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
+import Image from '@tiptap/extension-image'
+import TextAlign from '@tiptap/extension-text-align'
+import { TextStyle, Color } from '@tiptap/extension-text-style'
+import Highlight from '@tiptap/extension-highlight'
 
 import { AddressMatch, AppConfig, CopilotSelection, ErrorOverlay, LTMatch, Message, MessageDto } from '../types';
 import AiCopilot from './AiCopilot.vue'
@@ -501,13 +574,215 @@ const form = reactive({
 
 const editorSelection = ref<CopilotSelection | null>(null)
 
+// --- BARRE D'OUTILS : constantes ---
+const tbClass = (active: boolean) => [
+  'inline-flex items-center justify-center gap-0.5 min-w-8 h-8 px-1.5 rounded text-sm text-gray-700 hover:bg-gray-200',
+  'disabled:opacity-40 disabled:hover:bg-transparent dark:text-zinc-300 dark:hover:bg-zinc-700',
+  active ? 'bg-gray-200 dark:bg-zinc-700' : '',
+]
+const TEXT_COLORS = [
+  { label: 'Noir', value: '#111827' },
+  { label: 'Gris', value: '#6b7280' },
+  { label: 'Rouge', value: '#dc2626' },
+  { label: 'Orange', value: '#ea580c' },
+  { label: 'Vert', value: '#16a34a' },
+  { label: 'Bleu', value: '#2563eb' },
+  { label: 'Violet', value: '#7c3aed' },
+]
+const HIGHLIGHT_COLOR = '#fef08a'
+const ALIGNMENTS = [
+  { value: 'left', label: 'Aligner à gauche', path: 'M4 6h16M4 12h10M4 18h14' },
+  { value: 'center', label: 'Centrer', path: 'M4 6h16M7 12h10M5 18h14' },
+  { value: 'right', label: 'Aligner à droite', path: 'M4 6h16M10 12h10M6 18h14' },
+]
+
+// --- IMAGES INLINE ---
+// Les octets restent ici ; l'éditeur n'affiche qu'une URL blob: et l'identifiant.
+// Le HTML (form.body, copilote, historique) ne contient donc jamais de base64.
+// À l'envoi, chaque image devient une partie `cid:` d'un multipart/related.
+const INLINE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+const MAX_INLINE_IMAGE_BYTES = 5 * 1024 * 1024
+interface InlineImage { blob: Blob, url: string, name: string, cid: string }
+const inlineImages = new Map<string, InlineImage>()
+const imageError = ref('')
+const imageInput = ref<HTMLInputElement | null>(null)
+
+/**
+ * N'accepte que les images insérées dans cette fenêtre (`data-inline-id` connu) :
+ * les images distantes d'un message cité ou d'un collage HTML sont ignorées,
+ * donc jamais chargées (pas de pixel de suivi) ni renvoyées.
+ */
+const InlineImageNode = Image.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      inlineId: {
+        default: null,
+        parseHTML: (el: HTMLElement) => el.getAttribute('data-inline-id'),
+        renderHTML: (attrs: { inlineId?: string | null }) => attrs.inlineId ? { 'data-inline-id': attrs.inlineId } : {},
+      },
+    }
+  },
+  parseHTML() {
+    return [{
+      tag: 'img[data-inline-id]',
+      getAttrs: (el: HTMLElement) => {
+        const img = inlineImages.get(el.getAttribute('data-inline-id') || '')
+        return img ? { src: img.url, inlineId: el.getAttribute('data-inline-id'), alt: img.name } : false
+      },
+    }]
+  },
+}).configure({ inline: false, allowBase64: false })
+
+const LinkShortcut = Extension.create({
+  name: 'linkShortcut',
+  addKeyboardShortcuts() {
+    return {
+      'Mod-k': () => {
+        if (props.isHtml) openLinkPopover()
+        return props.isHtml
+      },
+    }
+  },
+})
+
+const addInlineImages = (files: File[], pos?: number): boolean => {
+  if (!props.isHtml || !editor.value) return false
+  const images = files.filter(f => f.type.startsWith('image/'))
+  if (!images.length) return false
+  imageError.value = ''
+  const nodes = []
+  for (const file of images) {
+    if (!INLINE_IMAGE_TYPES.includes(file.type)) {
+      imageError.value = `Format d'image non pris en charge : ${file.name || file.type} (PNG, JPEG, GIF ou WebP).`
+      continue
+    }
+    if (file.size > MAX_INLINE_IMAGE_BYTES) {
+      imageError.value = `Image trop volumineuse : ${file.name || 'image'} (5 Mo maximum).`
+      continue
+    }
+    const id = crypto.randomUUID()
+    const name = file.name || `image.${file.type.split('/')[1]}`
+    const img = { blob: file, url: URL.createObjectURL(file), name, cid: `img-${id}@notmuchtauri` }
+    inlineImages.set(id, img)
+    nodes.push({ type: 'image', attrs: { src: img.url, alt: name, inlineId: id } })
+  }
+  if (nodes.length) {
+    const chain = editor.value.chain().focus()
+    if (pos !== undefined) chain.insertContentAt(pos, nodes).run()
+    else chain.insertContent(nodes).run()
+  }
+  return true
+}
+
+const onImageInput = (event: Event) => {
+  const input = event.target as HTMLInputElement
+  addInlineImages([...(input.files ?? [])])
+  input.value = ''
+}
+
+const blobToBase64 = (blob: Blob): Promise<string> => new Promise((resolve, reject) => {
+  const reader = new FileReader()
+  reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''))
+  reader.onerror = () => reject(reader.error)
+  reader.readAsDataURL(blob)
+})
+
+// --- COULEUR, LIENS, EFFACEMENT ---
+const colorMenuOpen = ref(false)
+const applyColor = (color: string | null) => {
+  const chain = editor.value?.chain().focus()
+  if (color) chain?.setColor(color).run()
+  else chain?.unsetColor().run()
+  colorMenuOpen.value = false
+}
+
+const clearFormatting = () => {
+  editor.value?.chain().focus().unsetAllMarks().clearNodes().unsetTextAlign().run()
+}
+
+const linkPopover = reactive({ show: false, url: '', editing: false, error: '' })
+const linkInput = ref<HTMLInputElement | null>(null)
+
+const openLinkPopover = () => {
+  if (!editor.value) return
+  colorMenuOpen.value = false
+  const href = editor.value.getAttributes('link').href as string | undefined
+  Object.assign(linkPopover, { show: true, url: href ?? '', editing: !!href, error: '' })
+  nextTick(() => linkInput.value?.select())
+}
+
+const closeLinkPopover = (refocus = false) => {
+  linkPopover.show = false
+  if (refocus) editor.value?.commands.focus()
+}
+
+/** Complète l'adresse saisie (schéma, mailto:) ; null si elle n'est pas acceptable. */
+const normalizeLink = (raw: string): string | null => {
+  const url = raw.trim()
+  if (/^[^\s@/:]+@[^\s@/]+\.[^\s@/]+$/.test(url)) return `mailto:${url}`
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`
+  try {
+    const parsed = new URL(withScheme)
+    if (!['http:', 'https:', 'mailto:'].includes(parsed.protocol)) return null
+    if (parsed.protocol !== 'mailto:' && !parsed.hostname) return null
+    return withScheme
+  } catch {
+    return null
+  }
+}
+
+const applyLink = () => {
+  if (!editor.value) return
+  if (!linkPopover.url.trim()) return removeLink()
+  const href = normalizeLink(linkPopover.url)
+  if (!href) {
+    linkPopover.error = 'Adresse invalide : http(s) ou e-mail uniquement.'
+    return
+  }
+  const { empty } = editor.value.state.selection
+  const chain = editor.value.chain().focus()
+  if (empty && !editor.value.isActive('link')) {
+    // Pas de sélection : l'adresse devient le texte du lien.
+    const text = href.replace(/^mailto:/, '')
+    chain.insertContent({ type: 'text', text, marks: [{ type: 'link', attrs: { href } }] }).run()
+  } else {
+    chain.extendMarkRange('link').setLink({ href }).run()
+  }
+  closeLinkPopover()
+}
+
+const removeLink = () => {
+  editor.value?.chain().focus().extendMarkRange('link').unsetLink().run()
+  closeLinkPopover()
+}
+
+const closeToolbarMenus = () => {
+  colorMenuOpen.value = false
+  linkPopover.show = false
+}
+
 // --- 1. INITIALISATION DE TIPTAP ---
 const editor = useEditor({
   extensions: [StarterKit.configure({
     heading: {
       levels: [1, 2, 3],
-    }
-  })
+    },
+    link: {
+      openOnClick: false,
+      autolink: true,
+      defaultProtocol: 'https',
+      protocols: ['mailto'],
+      isAllowedUri: (url, ctx) => ctx.defaultValidate(url) && /^(https?:|mailto:)/i.test(url),
+      HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer' },
+    },
+  }),
+  InlineImageNode,
+  TextStyle,
+  Color,
+  Highlight.configure({ multicolor: true }),
+  TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right'] }),
+  LinkShortcut,
   ],
   content: form.body,
   // Sélection courante, proposée au copilote comme contexte (conservée quand l'éditeur perd le focus).
@@ -531,6 +806,16 @@ const editor = useEditor({
     attributes: {
       class: 'prose-sm sm:prose-base lg:prose-lg xl:prose-2xl w-full',
     },
+    // Images collées ou déposées : insérées inline (cid:) au lieu d'être perdues.
+    handlePaste: (_view, event) => addInlineImages([...(event.clipboardData?.files ?? [])]),
+    handleDrop: (view, event, _slice, moved) => {
+      if (moved) return false
+      const files = [...(event.dataTransfer?.files ?? [])]
+      if (!files.some(f => f.type.startsWith('image/'))) return false
+      const pos = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos
+      event.preventDefault()
+      return addInlineImages(files, pos)
+    },
     handleScrollToSelection: () => {
       updateOverlays()
       return false
@@ -541,6 +826,7 @@ const editor = useEditor({
 const init = async () => {
 
   document.addEventListener('click', closeSpellMenu)
+  document.addEventListener('click', closeToolbarMenus)
   // On écoute le scroll de l'éditeur Tiptap
   if (editor.value?.view.dom) {
     editor.value.view.dom.addEventListener('scroll', updateOverlays)
@@ -787,8 +1073,8 @@ const splitEmails = (emailsStr: string): string[] => {
  * Analyse le HTML généré par Tiptap et injecte les styles inline
  * obligatoires pour les clients mail (ex: blockquote).
  */
-const prepareHtmlForSending = (rawHtml: string): string => {
-  if (!rawHtml) return '';
+const prepareHtmlForSending = (rawHtml: string): { html: string, images: InlineImage[] } => {
+  if (!rawHtml) return { html: '', images: [] };
 
   // 1. On transforme le texte HTML en un véritable arbre DOM en mémoire
   const parser = new DOMParser();
@@ -807,10 +1093,28 @@ const prepareHtmlForSending = (rawHtml: string): string => {
     bq.setAttribute('style', `${currentStyle}${separator}${blockquoteStyle}`);
   });
 
-  // (Optionnel) : Vous pourriez faire la même chose ici pour les balises <img>, <a>, etc.
+  // Surlignage : couleur inline (certains clients ignorent <mark>).
+  doc.querySelectorAll<HTMLElement>('mark').forEach(mark => {
+    if (!mark.style.backgroundColor) mark.style.backgroundColor = HIGHLIGHT_COLOR
+  });
+
+  // Images inline : blob: → cid:, avec les octets à joindre.
+  const images: InlineImage[] = [];
+  doc.querySelectorAll('img').forEach(imgEl => {
+    const img = inlineImages.get(imgEl.getAttribute('data-inline-id') || '');
+    if (!img) {
+      imgEl.remove();
+      return;
+    }
+    imgEl.setAttribute('src', `cid:${img.cid}`);
+    imgEl.removeAttribute('data-inline-id');
+    if (!imgEl.getAttribute('alt')) imgEl.setAttribute('alt', img.name);
+    imgEl.setAttribute('style', 'max-width:100%;height:auto;');
+    if (!images.includes(img)) images.push(img);
+  });
 
   // 4. On retourne le HTML propre et modifié
-  return doc.body.innerHTML;
+  return { html: doc.body.innerHTML, images };
 }
 
 // Ctrl/Cmd+Entrée : envoyer, avec les mêmes conditions que le bouton Envoyer.
@@ -839,9 +1143,17 @@ const sendEmail = async () => {
       mimeType: null
     }))
 
-    let finalBody= form.body;
+    let finalBody = form.body;
+    let inlineImagePayload: { cid: string, mimeType: string, fileName: string, data: string }[] = [];
     if (props.isHtml) {
-      finalBody = prepareHtmlForSending(form.body);
+      const prepared = prepareHtmlForSending(form.body);
+      finalBody = prepared.html;
+      inlineImagePayload = await Promise.all(prepared.images.map(async img => ({
+        cid: img.cid,
+        mimeType: img.blob.type,
+        fileName: img.name,
+        data: await blobToBase64(img.blob),
+      })));
     }
 
     const payload = {
@@ -853,6 +1165,7 @@ const sendEmail = async () => {
       body: finalBody,
       isHtml: props.isHtml,
       attachments: attachmentPayload,
+      inlineImages: inlineImagePayload,
       account: form.account,
       sentFolder: form.account ? accounts.value?.find(a => a.id === form.account)?.sent_folder || props.config?.default_sent_folder : props.config?.default_sent_folder
     }
@@ -1075,7 +1388,10 @@ const handleAiInsertion = (aiText: string, selection: CopilotSelection | null = 
 // onMounted(() => )
 onUnmounted(() => {
   document.removeEventListener('click', closeSpellMenu)
+  document.removeEventListener('click', closeToolbarMenus)
   if (editor.value) editor.value.destroy()
+  inlineImages.forEach(img => URL.revokeObjectURL(img.url))
+  inlineImages.clear()
 }
 )
 
@@ -1131,6 +1447,25 @@ onUnmounted(() => {
   font-size: 100%;
 }
 
+
+/* Liens, images et surlignage dans l'éditeur */
+:deep(.ProseMirror a) {
+  color: #2563eb;
+  text-decoration: underline;
+  cursor: text;
+}
+:deep(.ProseMirror img) {
+  max-width: 100%;
+  height: auto;
+  margin: 0.25rem 0;
+}
+:deep(.ProseMirror img.ProseMirror-selectednode) {
+  outline: 2px solid #3b82f6;
+}
+:deep(.ProseMirror mark) {
+  color: inherit;
+  padding: 0 0.1em;
+}
 
 /* Style TEXTE BRUT (si isHtml est faux) */
 .is-plain-text :deep(.ProseMirror) {
