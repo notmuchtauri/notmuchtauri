@@ -29,7 +29,7 @@
 </template>
 
 <script setup lang="ts">
-import { COMPOSER_SHORTCUTS, SHORTCUTS } from '../composables/useKeyboardShortcuts'
+import { COMPOSER_SHORTCUTS, MOUSE_HINTS, SHORTCUTS } from '../composables/useKeyboardShortcuts'
 
 const emit = defineEmits<{ (e: 'close'): void }>()
 
@@ -39,6 +39,7 @@ const groups = order.map((name) => ({
   items: [
     ...SHORTCUTS.filter((s) => s.group === name).map(({ keys, description }) => ({ keys, description })),
     ...(name === 'Messages' ? COMPOSER_SHORTCUTS : []),
+    ...(name === 'Liste' ? MOUSE_HINTS : []),
   ],
 }))
 </script>

@@ -52,6 +52,12 @@ export const SHORTCUTS: Shortcut[] = [
 ]
 
 /** Ctrl+Entrée to send is handled by the composer itself (one per tab). */
+/** Gestes de souris, affichés dans l'aide avec les raccourcis de la liste. */
+export const MOUSE_HINTS = [
+  { keys: ['Double-clic', 'Clic du milieu'], description: 'Ouvrir le fil dans son propre onglet' },
+  { keys: ['Double-clic', 'Clic du milieu'], description: "Garder l'onglet d'aperçu (titre en italique)" },
+]
+
 export const COMPOSER_SHORTCUTS = [{ keys: ['Ctrl+Entrée'], description: 'Envoyer le message (rédaction)' }]
 
 export function isEditableTarget(target: EventTarget | null): boolean {
