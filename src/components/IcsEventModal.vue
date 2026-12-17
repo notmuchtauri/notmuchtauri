@@ -13,10 +13,10 @@
         <!-- Header -->
         <div class="px-6 py-4 border-b border-gray-200 dark:border-zinc-800 flex justify-between items-center bg-gray-50 dark:bg-zinc-950">
           <h2 class="text-lg font-bold text-gray-800 dark:text-zinc-100 flex items-center gap-2">
-            <svg class="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+            <svg class="w-5 h-5 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
             Transformer en Rendez-vous (ICS)
           </h2>
-          <button @click="close" class="text-gray-400 hover:text-gray-600 dark:hover:text-zinc-300">
+          <button @click="close" class="text-gray-500 hover:text-gray-600 dark:hover:text-zinc-300 dark:text-zinc-400">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
@@ -29,16 +29,16 @@
             <label class="block text-sm font-semibold text-blue-800 dark:text-blue-300 mb-2">Destinataires de l'invitation</label>
             <div class="flex flex-col space-y-2">
               <label class="flex items-center space-x-2 text-sm text-gray-700 dark:text-zinc-300">
-                <input type="radio" v-model="form.recipientMode" value="config" class="text-blue-600 focus:ring-blue-500" />
+                <input type="radio" v-model="form.recipientMode" value="config" class="text-blue-600 focus:ring-blue-500 dark:text-blue-400" />
                 <span>M'envoyer uniquement (Adresse calendrier configurée)</span>
               </label>
               <label class="flex items-center space-x-2 text-sm text-gray-700 dark:text-zinc-300">
-                <input type="radio" v-model="form.recipientMode" value="all" class="text-blue-600 focus:ring-blue-500" />
+                <input type="radio" v-model="form.recipientMode" value="all" class="text-blue-600 focus:ring-blue-500 dark:text-blue-400" />
                 <span>Envoyer à tous les participants du mail ({{ participantsCount }} personnes)</span>
               </label>
             </div>
             
-            <div v-if="form.recipientMode === 'config' && !config()?.calendaremail" class="mt-2 text-xs text-red-600 font-medium">
+            <div v-if="form.recipientMode === 'config' && !config()?.calendaremail" class="mt-2 text-xs text-red-600 font-medium dark:text-red-400">
               ⚠️ L'adresse "calendar_email" n'est pas configurée dans les paramètres.
             </div>
           </div>
@@ -51,15 +51,15 @@
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label class="block text-xs text-gray-500 mb-1">Début</label>
+              <label class="block text-xs text-gray-500 mb-1 dark:text-zinc-400">Début</label>
               <input v-model="form.startDate" type="datetime-local" class="form-input text-sm py-1.5" />
             </div>
             <div>
-              <label class="block text-xs text-gray-500 mb-1">Fin</label>
+              <label class="block text-xs text-gray-500 mb-1 dark:text-zinc-400">Fin</label>
               <input v-model="form.endDate" type="datetime-local" class="form-input text-sm py-1.5" />
             </div>
             <div class="sm:col-span-2">
-              <label class="block text-xs text-gray-500 mb-1">Lieu (Location)</label>
+              <label class="block text-xs text-gray-500 mb-1 dark:text-zinc-400">Lieu (Location)</label>
               <input v-model="form.location" type="text" class="form-input text-sm py-1.5" placeholder="Visio, Bureau..." />
             </div>
           </div>
@@ -72,7 +72,7 @@
 
         <!-- Footer -->
         <div class="px-6 py-4 border-t border-gray-200 dark:border-zinc-800 bg-gray-50 dark:bg-zinc-950 flex justify-end space-x-3">
-          <button @click="close" class="px-4 py-2 text-sm text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg">Annuler</button>
+          <button @click="close" class="px-4 py-2 text-sm text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg dark:text-zinc-300 dark:bg-zinc-900 dark:border-zinc-700 dark:hover:bg-zinc-800">Annuler</button>
           <button 
             @click="submitIcs" 
             :disabled="isSending || !canSubmit"

@@ -2,26 +2,26 @@
   <div class="rounded-lg border border-purple-200 bg-purple-50/50 dark:bg-purple-950/20 dark:border-purple-900 p-3 text-sm" data-thread-suggestions>
     <div class="flex items-center gap-2">
       <button type="button" :disabled="loading"
-        class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-purple-200 text-purple-700 bg-white hover:bg-purple-100 disabled:opacity-60 dark:bg-zinc-900 dark:border-purple-900 dark:text-purple-300"
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-purple-200 text-purple-700 bg-white hover:bg-purple-100 disabled:opacity-60 dark:bg-zinc-900 dark:border-purple-900 dark:text-purple-300 dark:hover:bg-purple-900/50"
         title="Envoie ce fil au modèle d'IA configuré pour proposer des tags, une tâche et un événement"
         @click="suggest">
         <span aria-hidden="true">✨</span>
         {{ loading ? 'Analyse du fil…' : result ? 'Relancer les suggestions' : 'Suggérer tags et actions' }}
       </button>
-      <span v-if="result && isEmpty" class="text-xs text-gray-500">Aucune suggestion pour ce fil.</span>
+      <span v-if="result && isEmpty" class="text-xs text-gray-500 dark:text-zinc-400">Aucune suggestion pour ce fil.</span>
     </div>
 
-    <p v-if="error" class="mt-2 text-xs text-red-600">{{ error }}</p>
+    <p v-if="error" class="mt-2 text-xs text-red-600 dark:text-red-400">{{ error }}</p>
 
     <div v-if="result && !isEmpty" class="mt-3 space-y-2">
       <div v-if="result.tags.length" class="flex flex-wrap items-center gap-2">
-        <span class="text-xs text-gray-500 w-16">Tags</span>
+        <span class="text-xs text-gray-500 w-16 dark:text-zinc-400">Tags</span>
         <button v-for="t in result.tags" :key="t.tag" type="button"
           :disabled="applied.has(t.tag) || applying === t.tag"
           class="px-2.5 py-1 text-xs rounded-full border transition-colors"
           :class="applied.has(t.tag)
-            ? 'bg-green-50 border-green-300 text-green-700'
-            : 'bg-white border-purple-200 text-purple-800 hover:bg-purple-100 dark:bg-zinc-900 dark:text-purple-200'"
+            ? 'bg-green-50 border-green-300 text-green-700 dark:bg-green-900/30 dark:border-green-800 dark:text-green-300'
+            : 'bg-white border-purple-200 text-purple-800 hover:bg-purple-100 dark:bg-zinc-900 dark:text-purple-200 dark:border-purple-800 dark:hover:bg-purple-900/50'"
           :title="t.existing ? 'Ajouter ce tag au fil' : 'Créer ce nouveau tag et l\'ajouter au fil'"
           @click="applyTag(t.tag)">
           {{ applied.has(t.tag) ? '✓' : '+' }} {{ t.tag }}
@@ -30,26 +30,26 @@
       </div>
 
       <div v-if="result.task" class="flex flex-wrap items-center gap-2">
-        <span class="text-xs text-gray-500 w-16">Tâche</span>
+        <span class="text-xs text-gray-500 w-16 dark:text-zinc-400">Tâche</span>
         <button type="button" :disabled="!canTask"
-          class="px-3 py-1 text-xs rounded-md border border-purple-200 bg-white hover:bg-purple-100 disabled:opacity-50 dark:bg-zinc-900 dark:text-zinc-200"
+          class="px-3 py-1 text-xs rounded-md border border-purple-200 bg-white hover:bg-purple-100 disabled:opacity-50 dark:bg-zinc-900 dark:text-zinc-200 dark:border-purple-800 dark:hover:bg-purple-900/50"
           :title="canTask ? 'Ouvre le formulaire de tâche pré-rempli' : 'Adresse Remember The Milk non configurée (Paramètres)'"
           @click="emit('task', { taskName: result.task.title, due: result.task.due ?? undefined })">
-          ✅ {{ result.task.title }}<span v-if="result.task.due" class="text-gray-500"> — {{ result.task.due }}</span>
+          ✅ {{ result.task.title }}<span v-if="result.task.due" class="text-gray-500 dark:text-zinc-400"> — {{ result.task.due }}</span>
         </button>
       </div>
 
       <div v-if="result.event" class="flex flex-wrap items-center gap-2">
-        <span class="text-xs text-gray-500 w-16">Événement</span>
+        <span class="text-xs text-gray-500 w-16 dark:text-zinc-400">Événement</span>
         <button type="button"
-          class="px-3 py-1 text-xs rounded-md border border-purple-200 bg-white hover:bg-purple-100 dark:bg-zinc-900 dark:text-zinc-200"
+          class="px-3 py-1 text-xs rounded-md border border-purple-200 bg-white hover:bg-purple-100 dark:bg-zinc-900 dark:text-zinc-200 dark:border-purple-800 dark:hover:bg-purple-900/50"
           title="Ouvre le formulaire d'événement pré-rempli"
           @click="emit('event', { summary: result.event.summary, start: result.event.start, end: result.event.end, location: result.event.location })">
-          📅 {{ result.event.summary }} <span class="text-gray-500">— {{ eventWhen }}</span>
+          📅 {{ result.event.summary }} <span class="text-gray-500 dark:text-zinc-400">— {{ eventWhen }}</span>
         </button>
       </div>
 
-      <p v-if="tagError" class="text-xs text-red-600">{{ tagError }}</p>
+      <p v-if="tagError" class="text-xs text-red-600 dark:text-red-400">{{ tagError }}</p>
     </div>
   </div>
 </template>

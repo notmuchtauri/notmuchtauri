@@ -4,18 +4,18 @@
       <div class="flex items-center justify-between mb-4">
         <h2 class="text-lg font-semibold text-gray-800 dark:text-zinc-100">
           ✨ Résumé des fils non lus
-          <span v-if="threads.length" class="font-normal text-gray-500">({{ threads.length }}{{ truncated ? ' premiers' : '' }})</span>
+          <span v-if="threads.length" class="font-normal text-gray-500 dark:text-zinc-400">({{ threads.length }}{{ truncated ? ' premiers' : '' }})</span>
         </h2>
         <button v-if="threads.length" type="button" :disabled="running"
-          class="px-3 py-1.5 text-xs rounded-md border border-purple-200 text-purple-700 bg-purple-50 hover:bg-purple-100 disabled:opacity-60"
+          class="px-3 py-1.5 text-xs rounded-md border border-purple-200 text-purple-700 bg-purple-50 hover:bg-purple-100 disabled:opacity-60 dark:border-purple-800 dark:text-purple-300 dark:bg-purple-900/30 dark:hover:bg-purple-900/50"
           title="Refaire le résumé de tous les fils" @click="summarizeAll">
           Relancer
         </button>
       </div>
 
-      <p v-if="!threads.length" class="text-gray-500">Aucun fil non lu dans cette liste.</p>
+      <p v-if="!threads.length" class="text-gray-500 dark:text-zinc-400">Aucun fil non lu dans cette liste.</p>
       <div v-else-if="running" class="mb-4" data-summary-progress>
-        <p class="text-gray-500 mb-1">Résumé en cours : {{ batchesDone }} lot{{ batchesDone > 1 ? 's' : '' }} sur {{ batchesTotal }}…</p>
+        <p class="text-gray-500 mb-1 dark:text-zinc-400">Résumé en cours : {{ batchesDone }} lot{{ batchesDone > 1 ? 's' : '' }} sur {{ batchesTotal }}…</p>
         <div class="h-1 rounded bg-gray-100 dark:bg-zinc-800 overflow-hidden">
           <div class="h-full bg-purple-400 transition-all" :style="{ width: `${(100 * batchesDone) / Math.max(batchesTotal, 1)}%` }" />
         </div>
@@ -31,7 +31,7 @@
                 :class="{ 'opacity-60': opened.has(item.id) }"
                 title="Ouvrir le fil dans un onglet (ce résumé reste ouvert)"
                 @click="open(item.id)">
-                <span class="w-4 shrink-0 text-green-600">{{ opened.has(item.id) ? '✓' : '' }}</span>
+                <span class="w-4 shrink-0 text-green-600 dark:text-green-400">{{ opened.has(item.id) ? '✓' : '' }}</span>
                 <span class="min-w-0">
                   <span class="block font-medium text-gray-800 dark:text-zinc-100 truncate">{{ subjectOf(item.id) }}</span>
                   <span class="block text-gray-600 dark:text-zinc-400">{{ item.summary }}</span>
@@ -47,15 +47,15 @@
               Non résumés ({{ unsummarized.length }}) : {{ unsummarized.map(subjectOf).join(' · ') }}
             </p>
             <button type="button"
-              class="shrink-0 px-2 py-1 text-xs rounded border border-amber-300 text-amber-800 bg-white dark:bg-zinc-900 hover:bg-amber-100"
+              class="shrink-0 px-2 py-1 text-xs rounded border border-amber-300 text-amber-800 bg-white dark:bg-zinc-900 hover:bg-amber-100 dark:border-amber-800 dark:text-amber-300 dark:hover:bg-amber-900/50"
               title="Relancer l'IA sur ces fils seulement" @click="retryMissing">
               Réessayer
             </button>
           </div>
-          <p v-for="e in errorMessages" :key="e" class="mt-1 text-xs text-red-600">{{ e }}</p>
+          <p v-for="e in errorMessages" :key="e" class="mt-1 text-xs text-red-600 dark:text-red-400">{{ e }}</p>
         </div>
 
-        <p v-if="generatedAt && !running" class="text-xs text-gray-400">Résumé généré à {{ generatedAt }}.</p>
+        <p v-if="generatedAt && !running" class="text-xs text-gray-500 dark:text-zinc-400">Résumé généré à {{ generatedAt }}.</p>
       </div>
     </div>
   </div>

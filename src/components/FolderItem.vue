@@ -72,7 +72,7 @@ const onSelect = () => {
         :class="hasChildren ? 'cursor-pointer' : 'cursor-default opacity-0'"
       >
         <svg 
-          class="w-3.5 h-3.5 text-gray-400 transform transition-transform duration-200"
+          class="w-3.5 h-3.5 text-gray-500 transform transition-transform duration-200 dark:text-zinc-400"
           :class="isExpanded ? 'rotate-90' : ''"
           fill="none" stroke="currentColor" viewBox="0 0 24 24"
         >
