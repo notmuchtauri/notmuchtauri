@@ -43,7 +43,7 @@
           <!-- Pills -->
           <div v-for="addr in recipients['to']" :key="addr.email"
             class="flex items-center gap-1 px-2 py-1 text-blue-700 dark:bg-blue-900 dark:text-blue-300 rounded-full text-xs">
-            {{ addr.name }}
+            {{ addr.name || addr.email }}
             <button @click="removeRecipient('to', addr.email)" class="hover:text-blue-900">×</button>
           </div>
 
@@ -58,8 +58,8 @@
             :style="getDropdownStyle()">
             <li v-for="(s, index) in suggestions['to']" :key="s.email" @click="selectAddress('to', s)" :class="['p-2 text-sm cursor-pointer hover:bg-blue-50 dark:hover:bg-zinc-700 transition-colors',
               highlightedIndex['to'] === index ? 'bg-blue-100 dark:bg-zinc-700' : '']">
-              <div class="font-medium">{{ s.name }}</div>
-              <div class="text-xs text-gray-500 dark:text-zinc-400">{{ s.email }}</div>
+              <div class="font-medium">{{ s.name || s.email }}</div>
+              <div v-if="s.name && s.name !== s.email" class="text-xs text-gray-500 dark:text-zinc-400">{{ s.email }}</div>
             </li>
           </ul>
         </div>
@@ -74,7 +74,7 @@
           <!-- Pills -->
           <div v-for="addr in recipients['cc']" :key="addr.email"
             class="flex items-center gap-1 px-2 py-1 text-blue-700 dark:bg-blue-900 dark:text-blue-300 rounded-full text-xs">
-            {{ addr.name }}
+            {{ addr.name || addr.email }}
             <button @click="removeRecipient('cc', addr.email)" class="hover:text-blue-900">×</button>
           </div>
 
@@ -89,8 +89,8 @@
             :style="getDropdownStyle()">
             <li v-for="(s, index) in suggestions['cc']" :key="s.email" @click="selectAddress('cc', s)" :class="['p-2 text-sm cursor-pointer hover:bg-blue-50 dark:hover:bg-zinc-700 transition-colors',
               highlightedIndex['cc'] === index ? 'bg-blue-100 dark:bg-zinc-700' : '']">
-              <div class="font-medium">{{ s.name }}</div>
-              <div class="text-xs text-gray-500 dark:text-zinc-400">{{ s.email }}</div>
+              <div class="font-medium">{{ s.name || s.email }}</div>
+              <div v-if="s.name && s.name !== s.email" class="text-xs text-gray-500 dark:text-zinc-400">{{ s.email }}</div>
             </li>
           </ul>
         </div>
@@ -105,7 +105,7 @@
           <!-- Pills -->
           <div v-for="addr in recipients['bcc']" :key="addr.email"
             class="flex items-center gap-1 px-2 py-1 text-blue-700 dark:bg-blue-900 dark:text-blue-300 rounded-full text-xs">
-            {{ addr.name }}
+            {{ addr.name || addr.email }}
             <button @click="removeRecipient('bcc', addr.email)" class="hover:text-blue-900">×</button>
           </div>
 
@@ -120,8 +120,8 @@
             :style="getDropdownStyle()">
             <li v-for="(s, index) in suggestions['bcc']" :key="s.email" @click="selectAddress('bcc', s)" :class="['p-2 text-sm cursor-pointer hover:bg-blue-50 dark:hover:bg-zinc-700 transition-colors',
               highlightedIndex['bcc'] === index ? 'bg-blue-100 dark:bg-zinc-700' : '']">
-              <div class="font-medium">{{ s.name }}</div>
-              <div class="text-xs text-gray-500 dark:text-zinc-400">{{ s.email }}</div>
+              <div class="font-medium">{{ s.name || s.email }}</div>
+              <div v-if="s.name && s.name !== s.email" class="text-xs text-gray-500 dark:text-zinc-400">{{ s.email }}</div>
             </li>
           </ul>
         </div>

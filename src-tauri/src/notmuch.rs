@@ -500,8 +500,8 @@ impl NotMuchWrapper {
     fn parse_addr_line(line: &str) -> Option<AddressMatch> {
         if let Some(start_bracket) = line.find('<') {
             if let Some(end_bracket) = line.rfind('>') {
-                let name = line[..start_bracket].trim().to_string();
-                let email = line[start_bracket + 1..end_bracket].to_string();
+                let email = line[start_bracket + 1..end_bracket].trim().to_string();
+                let name = crate::address_book::display_name(line[..start_bracket].trim().trim_matches('"'), &email);
                 return Some(AddressMatch { name, email });
             }
         }
@@ -807,6 +807,16 @@ mod tests {
         env!("CARGO_MANIFEST_DIR"),
         "/fixtures/notmuch/show_thread.json"
     ));
+
+    #[test]
+    fn addr_line_without_name_shows_the_address() {
+        let named = NotMuchWrapper::parse_addr_line("Anne Dumas <anne@example.org>").unwrap();
+        assert_eq!((named.name.as_str(), named.email.as_str()), ("Anne Dumas", "anne@example.org"));
+        for line in ["<resp-teams@example.org>", "\"\" <resp-teams@example.org>"] {
+            let m = NotMuchWrapper::parse_addr_line(line).unwrap();
+            assert_eq!((m.name.as_str(), m.email.as_str()), ("resp-teams@example.org", "resp-teams@example.org"));
+        }
+    }
 
     #[test]
     fn parses_thread_tree_and_headers() {
