@@ -52,3 +52,107 @@ export function hasOwnColors(html: string): boolean {
   }
   return false
 }
+
+// --- Mode sombre forcé : réécriture des couleurs propres au message ---
+
+type Rgba = [number, number, number, number]
+
+let probe: CanvasRenderingContext2D | null = null
+/** Convertit une couleur CSS calculée en [r, g, b, a] (0-255, alpha 0-1). */
+export function parseColor(css: string): Rgba | null {
+  const m = css.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i)
+  if (m) {
+    const a = m[4] === undefined ? 1 : m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4])
+    return [+m[1], +m[2], +m[3], a]
+  }
+  if (!css || css === 'transparent') return [0, 0, 0, 0]
+  probe ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+  if (!probe) return null
+  probe.clearRect(0, 0, 1, 1)
+  probe.fillStyle = '#000'
+  probe.fillStyle = css
+  probe.fillRect(0, 0, 1, 1)
+  const d = probe.getImageData(0, 0, 1, 1).data
+  return [d[0], d[1], d[2], d[3] / 255]
+}
+
+function luminance([r, g, b]: Rgba | [number, number, number]): number {
+  const lin = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+export function contrast(a: Rgba | [number, number, number], b: Rgba | [number, number, number]): number {
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p)
+  return (x + 0.05) / (y + 0.05)
+}
+
+function toHsl([r, g, b]: Rgba): [number, number, number] {
+  r /= 255; g /= 255; b /= 255
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2
+  if (max === min) return [0, 0, l]
+  const d = max - min
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+  const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+  return [h * 60, s, l]
+}
+
+function fromHsl(h: number, s: number, l: number): [number, number, number] {
+  const k = (n: number) => (n + h / 30) % 12
+  const a = s * Math.min(l, 1 - l)
+  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)))
+  return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)]
+}
+
+const css = ([r, g, b]: [number, number, number]) => `rgb(${r}, ${g}, ${b})`
+
+/** Fond clair → fond sombre de même teinte ; un fond déjà sombre ou saturé (bouton) est gardé. */
+function darkBackground(c: Rgba): [number, number, number] {
+  const [h, s, l] = toHsl(c)
+  if (l <= 0.5) return [c[0], c[1], c[2]]
+  return fromHsl(h, Math.min(s, 0.6), 0.1 + (1 - l) * 0.5)
+}
+
+/** Couleur de texte lisible (≥ 4,5:1) sur `bg`, de même teinte que l'originale. */
+function readableText(c: Rgba, bg: [number, number, number]): [number, number, number] {
+  const own: [number, number, number] = [c[0], c[1], c[2]]
+  if (contrast(own, bg) >= 4.5) return own
+  const [h, s] = toHsl(c)
+  for (let l = Math.max(0.6, 1 - toHsl(c)[2]); l <= 1.0001; l += 0.04) {
+    const t = fromHsl(h, s, Math.min(l, 1))
+    if (contrast(t, bg) >= 4.5) return t
+  }
+  return [244, 244, 245]
+}
+
+/** Fond de la carte sombre sur laquelle le message est affiché (zinc-900). */
+export const DARK_CANVAS: [number, number, number] = [24, 24, 27]
+
+/**
+ * Réécrit les couleurs d'un message déjà affiché pour un rendu sombre lisible :
+ * fonds clairs assombris (même teinte), textes et bordures éclaircis si besoin.
+ * Les images ne sont pas touchées. Les styles sont posés en ligne avec !important
+ * pour l'emporter sur ceux du message.
+ */
+export function forceDarkColors(root: HTMLElement): void {
+  const els = [root, ...root.querySelectorAll<HTMLElement>('*')]
+  const snapshot = els.map(el => {
+    const s = getComputedStyle(el)
+    return { bg: parseColor(s.backgroundColor), fg: parseColor(s.color), border: parseColor(s.borderTopColor), hasBorder: parseFloat(s.borderTopWidth) > 0 }
+  })
+  const effective = new Map<Element, [number, number, number]>()
+  els.forEach((el, i) => {
+    const { bg, fg, border, hasBorder } = snapshot[i]
+    const parentBg = (el.parentElement && effective.get(el.parentElement)) || DARK_CANVAS
+    let ownBg = parentBg
+    if (el.tagName === 'IMG' || el.tagName === 'svg' || el.tagName === 'SVG') { effective.set(el, parentBg); return }
+    if (bg && bg[3] > 0.5) {
+      ownBg = darkBackground(bg)
+      el.style.setProperty('background-color', css(ownBg), 'important')
+    }
+    effective.set(el, ownBg)
+    if (fg) el.style.setProperty('color', css(readableText(fg, ownBg)), 'important')
+    if (hasBorder && border && border[3] > 0 && toHsl(border)[2] > 0.6) {
+      el.style.setProperty('border-color', css(darkBackground(border).map(v => Math.min(255, v + 30)) as [number, number, number]), 'important')
+    }
+  })
+}

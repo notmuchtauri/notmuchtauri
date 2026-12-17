@@ -75,6 +75,14 @@
                   Notifications de bureau pour les nouveaux messages
                   <span class="text-xs text-gray-500">(boîte de réception, hors listes de diffusion et fils en sourdine)</span>
                 </label>
+                <div class="md:col-span-2">
+                  <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1" for="setting-html-dark">Mails HTML en thème sombre</label>
+                  <select id="setting-html-dark" v-model="htmlDarkMode" class="form-input" data-setting-html-dark>
+                    <option value="auto">Automatique : fond clair pour les mails colorés, sombre sinon</option>
+                    <option value="dark">Toujours sombre (les couleurs des mails sont adaptées)</option>
+                    <option value="light">Toujours sur fond clair</option>
+                  </select>
+                </div>
               </div>
             </section>
 
@@ -230,7 +238,7 @@
 <script setup lang="ts">
 import { ref, PropType } from 'vue';
 import { invoke } from '@tauri-apps/api/core'; // Ou '@tauri-apps/api/tauri' selon la v1 ou v2
-import { AppConfig } from '../types';
+import type { AppConfig, HtmlDarkPref } from '../types';
 import TagRulesEditor from './TagRulesEditor.vue';
 import { isBlank, toDraft, toRule, type RuleDraft } from '../utils/tagRules';
 
@@ -250,6 +258,7 @@ const isOpen = ref(false);
 const isSaving = ref(false);
 const ruleDrafts = ref<RuleDraft[]>([]);
 const notificationsEnabled = ref(true);
+const htmlDarkMode = ref<HtmlDarkPref>('auto');
 
 const localConfig = ref<AppConfig>({
   root_mail_dir:'',
@@ -281,6 +290,7 @@ const openModal = () => {
   if (!localConfig.value.shortcuts) localConfig.value.shortcuts = [];
   ruleDrafts.value = (localConfig.value.rules ?? []).map(toDraft);
   notificationsEnabled.value = localConfig.value.notifications !== false;
+  htmlDarkMode.value = localConfig.value.html_dark_mode ?? 'auto';
   if (!localConfig.value.llm) {
     localConfig.value.llm = { api_url: "", api_key: "", model: "" };
   }
@@ -360,6 +370,7 @@ const saveConfig = async () => {
 
       rules: ruleDrafts.value.filter(d => !isBlank(d)).map(toRule),
       notifications: notificationsEnabled.value,
+      html_dark_mode: htmlDarkMode.value === 'auto' ? undefined : htmlDarkMode.value,
       translate_language: localConfig.value.translate_language?.trim() || undefined,
     };
 

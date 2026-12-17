@@ -203,7 +203,7 @@
         <!-- Contenu (HTML prioritaire, sinon Texte) -->
         <InvitationCard v-if="message.invitation" :invitation="message.invitation" :message-id="message.id"
           :tags="message.tags" @answered="onInvitationAnswered" />
-        <EmailHtml v-if="processedHtml" :html="processedHtml" />
+        <EmailHtml v-if="processedHtml" :html="processedHtml" :pref="config()?.html_dark_mode" />
 
         <pre v-else-if="message.textBody"
           class="whitespace-pre-wrap font-sans text-sm text-gray-800">{{ message.textBody }}</pre>

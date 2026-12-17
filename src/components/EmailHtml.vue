@@ -14,9 +14,10 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { hasOwnColors, sanitizeEmailHtml } from '../utils/emailHtml'
+import { forceDarkColors, hasOwnColors, sanitizeEmailHtml } from '../utils/emailHtml'
+import type { HtmlDarkPref } from '../types'
 
-const props = defineProps<{ html: string }>()
+const props = defineProps<{ html: string; pref?: HtmlDarkPref | null }>()
 
 // Le thème de l'application suit celui du système (classes `dark:` de Tailwind).
 const media = window.matchMedia('(prefers-color-scheme: dark)')
@@ -27,10 +28,15 @@ const clean = computed(() => sanitizeEmailHtml(props.html))
 const styled = computed(() => hasOwnColors(clean.value))
 const override = ref<'light' | 'dark' | null>(null)
 
-// Clair : le message tel que son auteur l'a conçu, sur fond blanc.
-// Sombre : un message sans couleurs propres, aux couleurs du thème.
-const mode = computed<'light' | 'dark'>(() =>
-  !appDark.value ? 'light' : override.value ?? (styled.value ? 'light' : 'dark'))
+// light : le message tel que son auteur l'a conçu, sur fond blanc.
+// dark : un message sans couleurs propres, aux couleurs du thème.
+// forced : un message coloré dont les couleurs sont réécrites en sombre.
+const mode = computed<'light' | 'dark' | 'forced'>(() => {
+  if (!appDark.value) return 'light'
+  const pref = props.pref ?? 'auto'
+  const wanted = override.value ?? (pref === 'auto' ? (styled.value ? 'light' : 'dark') : pref)
+  return wanted === 'dark' && styled.value ? 'forced' : wanted
+})
 
 const BASE_CSS = `
 :host { display: block; }
@@ -54,8 +60,10 @@ let shadow: ShadowRoot | null = null
 function render() {
   if (!shadow) return
   // En thème sombre, un message clair est posé sur une carte pour ne pas toucher les bords.
-  const classes = ['root', mode.value, appDark.value && mode.value === 'light' ? 'card' : ''].join(' ')
+  const tone = mode.value === 'light' ? 'light' : 'dark'
+  const classes = ['root', tone, appDark.value && tone === 'light' ? 'card' : ''].join(' ')
   shadow.innerHTML = `<style>${BASE_CSS}</style><div class="${classes}">${clean.value}</div>`
+  if (mode.value === 'forced') forceDarkColors(shadow.querySelector<HTMLElement>('.root')!)
 }
 
 onMounted(() => {

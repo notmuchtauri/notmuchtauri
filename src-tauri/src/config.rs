@@ -53,6 +53,9 @@ pub struct AppConfig {
     /// Mailing lists (`lists/…` tags) pinned at the top of the Listes panel.
     #[serde(default)]
     pub favorite_lists: Option<Vec<String>>,
+    /// Dark-theme rendering of HTML mail: "auto" (when absent), "dark" or "light".
+    #[serde(default)]
+    pub html_dark_mode: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -93,6 +96,7 @@ impl Default for AppConfig {
             notifications: None,
             translate_language: None,
             favorite_lists: None,
+            html_dark_mode: None,
         }
     }
 }
