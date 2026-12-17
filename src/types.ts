@@ -37,7 +37,7 @@ export interface LlmConfig {
   model: string;
 }
 
-export interface ShortcuConfig {
+export interface ShortcutConfig {
    shortcut: string,
    text: string
 }
@@ -56,9 +56,13 @@ export interface AppConfig {
   default_sent_folder:string,
   rmtmmail?: string
   lthostport?: string
-  calendaremail:string
+  calendaremail?: string | null
   llm: LlmConfig | null;  
-  shortcuts: ShortcuConfig[];
+  shortcuts: ShortcutConfig[];
+  rules?: TagRule[];
+  notifications?: boolean;
+  translate_language?: string | null;
+  favorite_lists?: string[] | null;
 }
 
   export interface SearchResult {
@@ -115,6 +119,7 @@ export interface MessageDto {
   attachments: AttachmentDto[];
   replies: MessageDto[];
     tags: string[];
+  invitation?: InvitationDto | null;
 
 }
 
@@ -171,4 +176,94 @@ export interface LTMatch {
     id: string;
     description: string;
   };
+}
+
+/** Text selected by the user, sent to the AI copilot as context instead of the whole mail. */
+export interface CopilotSelection {
+  text: string
+  /** Where the selection lives, for replacing it with the answer (owned by the parent). */
+  target?: unknown
+}
+
+export interface IcsPerson {
+  email: string;
+  name: string | null;
+  partstat: string | null;
+}
+
+export interface IcsTime {
+  /** `2026-12-18` or `2026-12-18T16:00:00`, wall time in `tzid`. */
+  local: string;
+  allDay: boolean;
+  utc: boolean;
+  tzid: string | null;
+}
+
+/** Calendar part of a message (text/calendar), parsed by the backend. */
+export interface InvitationDto {
+  partId: number;
+  method: string;
+  uid: string;
+  summary: string;
+  location: string | null;
+  description: string | null;
+  start: IcsTime | null;
+  end: IcsTime | null;
+  organizer: IcsPerson | null;
+  attendees: IcsPerson[];
+  recurring: boolean;
+  sequence: number;
+  status: string | null;
+}
+
+/** Suggestions of the LLM for a thread (tags, RTM task, calendar event). */
+export interface ThreadSuggestions {
+  tags: { tag: string; existing: boolean }[];
+  task: { title: string; due: string | null } | null;
+  event: { summary: string; start: string; end: string | null; location: string | null } | null;
+}
+
+export interface MailingList {
+  tag: string
+  name: string
+  unread: number
+  total: number
+}
+
+export interface Mailto {
+  to: string
+  subject: string
+  body: string
+}
+
+export interface UnsubscribeInfo {
+  oneClick: string | null
+  mailto: Mailto | null
+  web: string | null
+}
+
+export interface TagRule {
+  name: string
+  query: string
+  add: string[]
+  remove: string[]
+  enabled: boolean
+}
+
+export interface RulePreview {
+  matching: number
+  toChange: number
+}
+
+export interface OutboxEntry {
+  id: string
+  account: string | null
+  recipients: string[]
+  sentFolder: string
+  subject: string
+  created: number
+  attempts: number
+  lastAttempt: number | null
+  lastError: string | null
+  stopped: boolean
 }

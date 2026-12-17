@@ -1,0 +1,39 @@
+[[
+  [
+    {
+      "id": "root@example.org", "match": true, "excluded": false,
+      "filename": ["/mail/INBOX/cur/1:2,S"], "timestamp": 1765900000,
+      "date_relative": "Today 09:00", "tags": ["inbox", "attachment"], "duplicate": 1,
+      "headers": {"Subject": "Rapport", "From": "Alice <alice@example.org>",
+                  "To": "Bob <bob@example.org>", "Cc": "carol@example.org",
+                  "Date": "Tue, 16 Dec 2026 09:00:00 +0100"},
+      "body": [{
+        "id": 1, "content-type": "multipart/mixed", "content": [
+          {"id": 2, "content-type": "multipart/related", "content": [
+            {"id": 3, "content-type": "multipart/alternative", "content": [
+              {"id": 4, "content-type": "text/plain", "content": "Bonjour Bob"},
+              {"id": 5, "content-type": "text/html", "content": "<p>Bonjour <img src=\"cid:logo@x\"></p>"}
+            ]},
+            {"id": 6, "content-type": "image/png", "content-id": "logo@x", "filename": "logo.png"}
+          ]},
+          {"id": 7, "content-type": "application/pdf", "filename": "rapport.pdf",
+           "content-disposition": "attachment"},
+          {"id": 8, "content-type": "text/plain", "filename": "notes.txt",
+           "content-disposition": "attachment", "content": "pièce jointe texte"}
+        ]
+      }]
+    },
+    [
+      [
+        {
+          "id": "reply@example.org", "match": true, "excluded": false,
+          "timestamp": 1765903600, "date_relative": "Today 10:00",
+          "tags": ["inbox", "unread"], "duplicate": 1,
+          "headers": {"Subject": "Re: Rapport", "From": "Bob <bob@example.org>"},
+          "body": [{"id": 1, "content-type": "text/plain", "content": "Merci"}]
+        },
+        []
+      ]
+    ]
+  ]
+]]

@@ -2,6 +2,7 @@
   <Teleport to="body">
     <div 
       v-if="isOpen" 
+      role="dialog" aria-modal="true"
       class="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-gray-900 bg-opacity-50 backdrop-blur-sm"
       @click="close"
     >
@@ -114,6 +115,8 @@ import type { MessageDto, AppConfig } from '../types'
 const props = defineProps({
   isOpen: Boolean,
   message: Object as PropType<MessageDto | null>,
+  /** Valeurs proposées (ex. suggestion de l'IA), modifiables avant envoi. */
+  prefill: Object as PropType<{ taskName?: string; due?: string } | null>,
 //   config: Object as PropType<AppConfig | null>
 })
 
@@ -147,6 +150,8 @@ watch(() => props.isOpen, (newVal) => {
       // On pré-remplit les notes avec un contexte clair
       notes: `Email original de : ${props.message.from}\nDate : ${props.message.date}\n\n${props.message.textBody || '(Message HTML uniquement)'}`
     }
+    if (props.prefill?.taskName) form.value.taskName = props.prefill.taskName
+    if (props.prefill?.due) form.value.due = props.prefill.due
   }
 })
 
@@ -156,6 +161,9 @@ const close = () => {
 
 const submitTask = async () => {
   if (!config()?.rmtmmail) return
+  const accounts = config()?.accounts ?? []
+  const sender = (accounts.find(a => a.is_default) ?? accounts[0])?.email
+  if (!sender) return
 
   isSending.value = true
 
@@ -180,7 +188,7 @@ const submitTask = async () => {
     // 2. Envoi du mail via Tauri (à créer côté Rust si pas déjà fait)
 
         const payload = {
-      from:'barais@irisa.fr',
+      from: sender,
       to:  [config().rmtmmail],
       cc:[],
       bcc:[],

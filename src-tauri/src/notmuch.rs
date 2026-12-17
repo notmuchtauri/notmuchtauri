@@ -13,7 +13,6 @@ pub struct AddressMatch {
 }
 
 /// Representation of a single result from `notmuch show --format=json`.
-
 pub type NotmuchOutputShow = Vec<Vec<ThreadNode>>;
 
 // --- 1. Les DTOs pour le Frontend (Tauri -> Vue/TS) ---
@@ -22,6 +21,14 @@ pub type NotmuchOutputShow = Vec<Vec<ThreadNode>>;
 #[serde(rename_all = "camelCase")] // Automatiquement camelCase pour TypeScript
 pub struct ThreadDto {
     pub roots: Vec<MessageDto>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvitationDto {
+    pub part_id: u32,
+    #[serde(flatten)]
+    pub invitation: crate::ics::Invitation,
 }
 
 #[derive(Debug, Serialize)]
@@ -43,6 +50,8 @@ pub struct MessageDto {
     // Les pièces jointes et images
     pub inline_images: Vec<AttachmentDto>,
     pub attachments: Vec<AttachmentDto>,
+    /// First calendar part (text/calendar), parsed for the invitation card.
+    pub invitation: Option<InvitationDto>,
 
     // La hiérarchie (Récursion)
     pub replies: Vec<MessageDto>,
@@ -110,7 +119,7 @@ pub struct HeadersInternal {
 
 /// Representation of a single result from `notmuch search --format=json`.
 #[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct MessagElement {
+pub struct MessageElement {
     pub thread: String,
     pub timestamp: i64,
     pub date_relative: String,
@@ -122,7 +131,7 @@ pub struct MessagElement {
     pub tags: Vec<String>,
 }
 
-pub type Messag = Vec<MessagElement>;
+pub type Messages = Vec<MessageElement>;
 
 /// Clean representation for the Frontend as defined in docs/arch/data-model.md.
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -157,18 +166,14 @@ pub struct SearchResult {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SearchResultMessagInternal {
-    pub messages: Vec<MessagElement>,
+pub struct SearchResultInternal {
+    pub messages: Vec<MessageElement>,
     pub total: usize,
 }
 
 pub struct NotMuchWrapper;
 
 impl NotMuchWrapper {
-    pub fn check_installation() -> bool {
-        Command::new("notmuch").arg("--version").output().is_ok()
-    }
-
     /// Returns the total number of messages matching a query using `notmuch count`
     pub fn count_messages(query: &str) -> Result<usize, Box<dyn Error>> {
         let output = Command::new("notmuch").arg("count").arg(query).output()?;
@@ -192,7 +197,7 @@ impl NotMuchWrapper {
         limit: Option<u32>,
         sort: Option<&str>,
         offset: Option<i32>,
-    ) -> Result<SearchResultMessagInternal, Box<dyn Error>> {
+    ) -> Result<SearchResultInternal, Box<dyn Error>> {
         let total = Self::count_messages(query)?;
         let mut cmd = Command::new("notmuch");
         cmd.arg("search").arg("--format=json");
@@ -211,7 +216,6 @@ impl NotMuchWrapper {
         }
 
         cmd.arg(query);
-        //        println!("Executing command: {:?}", query);
 
         let output: std::process::Output = cmd.output()?;
 
@@ -222,21 +226,21 @@ impl NotMuchWrapper {
 
         let stdout = String::from_utf8_lossy(&output.stdout);
         if stdout.trim().is_empty() {
-            return Ok(SearchResultMessagInternal {
+            return Ok(SearchResultInternal {
                 messages: vec![],
                 total: 0,
             });
         }
 
-        let messages: Messag = serde_json::from_str(&stdout)?;
-        let total = total;
-        return Ok(SearchResultMessagInternal {
-            messages: messages,
-            total: total,
-        });
+        let messages: Messages = serde_json::from_str(&stdout)?;
+        Ok(SearchResultInternal { messages, total })
     }
 
     pub fn get_thread_details(thread_id: &str, showexcluded:bool) -> Result<Vec<ThreadDto>, Box<dyn Error>> {
+        // notmuch thread ids are hexadecimal: nothing else may enter the query.
+        if thread_id.is_empty() || !thread_id.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return Err(format!("Identifiant de fil invalide : {thread_id}").into());
+        }
         let mut cmd = Command::new("notmuch");
 
         cmd.arg("show").arg("--format=json");
@@ -247,12 +251,13 @@ impl NotMuchWrapper {
             .arg("--include-html")
             .arg(format!("thread:{}", thread_id));
 
-        println!("Executing command: {:?}", thread_id);
-        let output: Result<std::process::Output, std::io::Error> = cmd.output();
-        if output.is_err() {
-            return Err("notmuch show failed to fetch thread".into());
+        let out = cmd
+            .output()
+            .map_err(|e| format!("Impossible de lancer notmuch show : {e}"))?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            return Err(format!("notmuch show a échoué : {}", stderr.trim()).into());
         }
-        let out = output.unwrap();
 
         let stdout = String::from_utf8_lossy(&out.stdout);
         parse_to_dtos(&stdout)
@@ -280,12 +285,8 @@ impl NotMuchWrapper {
         }
     }
 
-    pub fn save_message_part(
-        message_id: &str,
-        part_id: u32,
-        output_path: &str,
-    ) -> Result<(), String> {
-        // On extrait le binaire brut de la pièce jointe
+    /// Raw bytes of one MIME part (`notmuch show --format=raw --part=N`).
+    pub fn extract_part_bytes(message_id: &str, part_id: u32) -> Result<Vec<u8>, String> {
         let output = Command::new("notmuch")
             .args([
                 "show",
@@ -297,14 +298,21 @@ impl NotMuchWrapper {
             .map_err(|e| format!("Erreur lors de l'appel à notmuch: {}", e))?;
 
         if output.status.success() {
-            // On écrit directement les octets sur le disque
-            fs::write(output_path, &output.stdout)
-                .map_err(|e| format!("Erreur d'écriture du fichier sur le disque: {}", e))?;
-            Ok(())
+            Ok(output.stdout)
         } else {
             let err = String::from_utf8_lossy(&output.stderr).into_owned();
             Err(format!("Erreur notmuch: {}", err))
         }
+    }
+
+    pub fn save_message_part(
+        message_id: &str,
+        part_id: u32,
+        output_path: &str,
+    ) -> Result<(), String> {
+        let bytes = Self::extract_part_bytes(message_id, part_id)?;
+        fs::write(output_path, bytes)
+            .map_err(|e| format!("Erreur d'écriture du fichier sur le disque: {}", e))
     }
 
     pub fn modify_thread_tag(thread_ids: Vec<&str>, tag: &str, action: &str) -> Result<(), String> {
@@ -423,7 +431,7 @@ impl NotMuchWrapper {
 
         // notmuch reply default sort les headers puis un saut de ligne vide puis le body.
         // On extrait juste le body (après la première double ligne vide).
-        let body = full_text.splitn(2, "\n\n").nth(1).unwrap_or("").to_string();
+        let body = full_text.split_once("\n\n").map(|x| x.1).unwrap_or("").to_string();
         let mut bodyhtml: String = String::from("");
         if messagehtml.id != "-1" {
             bodyhtml = prepare_reply_body(&messagehtml); // Simple wrapping, tu peux améliorer ça pour du HTML plus joli
@@ -436,36 +444,6 @@ impl NotMuchWrapper {
             body,
             bodyhtml,
         })
-    }
-
-    pub fn lookup_address(query: &str) -> Result<Vec<AddressMatch>, Box<dyn Error>> {
-        // notmuch-addrlookup doesn't always have a --format=json,
-        // so we execute it and parse the lines.
-        let output = Command::new("notmuch-addrlookup").arg(query).output()?;
-
-        if !output.status.success() {
-            return Ok(vec![]); // Return empty if no matches or error
-        }
-
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let mut matches = Vec::new();
-
-        for line in stdout.lines() {
-            // notmuch-addrlookup typically returns "Name <email>" or just "email"
-            // We can use a regex or simple splitting to clean this up
-            let parts: Vec<&str> = line.splitn(2, " <").collect();
-            if parts.len() == 2 {
-                let name = parts[0].to_string();
-                let email = parts[1].trim_end_matches('>').to_string();
-                matches.push(AddressMatch { name, email });
-            } else {
-                matches.push(AddressMatch {
-                    name: line.to_string(),
-                    email: line.to_string(),
-                });
-            }
-        }
-        Ok(matches)
     }
 
     pub async fn lookup_address_limited(
@@ -582,23 +560,21 @@ fn convert_node_to_dto(node: &ThreadNode) -> MessageDto {
     let msg = &node.0;
     let replies = &node.1;
 
-    let mut html_bodies = Vec::new();
-    let mut text_bodies = Vec::new();
     let mut inline_images = Vec::new();
     let mut attachments = Vec::new();
+    let body_parts: &[Value] = msg.body.as_deref().unwrap_or(&[]);
 
-    // S'il y a un corps de message, on l'analyse
-    if let Some(body_parts) = &msg.body {
-        for part in body_parts {
-            extract_parts(
-                part,
-                &mut html_bodies,
-                &mut text_bodies,
-                &mut inline_images,
-                &mut attachments,
-            );
-        }
-    }
+    // Deux lectures du même arbre MIME : vue HTML (préfère text/html dans les
+    // multipart/alternative) et vue texte (préfère text/plain). La première
+    // collecte aussi images inline et pièces jointes.
+    let mut invitations = Vec::new();
+    let mut collect = Collect {
+        inline_images: &mut inline_images,
+        attachments: &mut attachments,
+        invitations: &mut invitations,
+    };
+    let html_view = extract_body(body_parts, BodyView::Html, Some(&mut collect));
+    let text_view = extract_body(body_parts, BodyView::Text, None);
 
     // Appel récursif pour les réponses
     let replies_dto = replies.iter().map(convert_node_to_dto).collect();
@@ -613,133 +589,304 @@ fn convert_node_to_dto(node: &ThreadNode) -> MessageDto {
         timestamp: msg.timestamp,
         tags: msg.tags.clone(), // msg est le ThreadNode.0 (MessageInternal)
 
-        // Si plusieurs parts HTML (ex: mails transférés), on les fusionne. Sinon Some/None
-        html_body: if html_bodies.is_empty() {
-            None
-        } else {
-            Some(html_bodies.join("<hr>"))
-        },
-        text_body: if text_bodies.is_empty() {
-            None
-        } else {
-            Some(text_bodies.join("\n\n---\n\n"))
-        },
+        html_body: render_html(&html_view),
+        text_body: render_text(&text_view),
 
         inline_images,
         attachments,
+        invitation: invitations.into_iter().next(),
         replies: replies_dto,
     }
 }
 
-/// Extrait de façon récursive les parts et les dispatche dans les bons vecteurs
-fn extract_parts(
-    part: &Value,
-    html_bodies: &mut Vec<String>,
-    text_bodies: &mut Vec<String>,
-    inline_images: &mut Vec<AttachmentDto>,
-    attachments: &mut Vec<AttachmentDto>,
-) {
-    let content_type = part
-        .get("content-type")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let part_id = part.get("id").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-    let filename = part.get("filename").and_then(|v| v.as_str());
-    let content_id = part.get("content-id").and_then(|v| v.as_str());
-    let disposition = part
-        .get("content-disposition")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-
-    // 1. Est-ce un texte ?
-    if content_type == "text/html" {
-        if let Some(content) = part.get("content").and_then(|v| v.as_str()) {
-            html_bodies.push(content.to_string());
-        }
-    } else if content_type == "text/plain" {
-        // On ignore les text/plain qui sont des pièces jointes explicites
-        if filename.is_none() && disposition != "attachment" {
-            if let Some(content) = part.get("content").and_then(|v| v.as_str()) {
-                text_bodies.push(content.to_string());
-            }
-        }
-    }
-
-    // 2. Est-ce une image "inline" ? (Possède un content-id et est une image)
-    if content_id.is_some() && content_type.starts_with("image/") {
-        inline_images.push(AttachmentDto {
-            part_id,
-            filename: filename.unwrap_or("image").to_string(),
-            content_type: content_type.to_string(),
-            content_id: content_id.map(|s| s.to_string()),
-        });
-    }
-    // 3. Est-ce une vraie pièce jointe ? (Possède un nom de fichier ou une disposition attachment)
-    else if filename.is_some() || disposition == "attachment" {
-        attachments.push(AttachmentDto {
-            part_id,
-            filename: filename.unwrap_or("fichier_sans_nom").to_string(),
-            content_type: content_type.to_string(),
-            content_id: content_id.map(|s| s.to_string()),
-        });
-    }
-
-    // 4. Récursion pour plonger dans les multipart (alternative, mixed, related...)
-    if let Some(sub_parts) = part.get("content").and_then(|v| v.as_array()) {
-        for sub_part in sub_parts {
-            extract_parts(
-                sub_part,
-                html_bodies,
-                text_bodies,
-                inline_images,
-                attachments,
-            );
-        }
-    }
+/// Morceau du corps d'un message, dans l'ordre du MIME.
+#[derive(Debug, Clone, PartialEq)]
+enum Piece {
+    Html(String),
+    Text(String),
+    /// En-têtes d'un message joint en ligne (message/rfc822), ex. message à modérer.
+    Headers(Vec<(&'static str, String)>),
 }
 
-/// Parcours récursif de l'arbre des messages
-fn process_node(node: &ThreadNode, depth: usize) {
-    let indent = "  ".repeat(depth);
-    let message = &node.0; // Le { message }
-    let replies = &node.1; // Le tableau des réponses [ ... ]
-
-    let subject = message.headers.subject.as_deref().unwrap_or("Sans objet");
-    let from = message.headers.from.as_deref().unwrap_or("Inconnu");
-
-    println!("{}-> {} (De : {})", indent, subject, from);
-
-    // Si on a des parts (body), on les analyse
-    if let Some(body_parts) = &message.body {
-        let extracted_texts = find_text_parts(body_parts);
-        for text in extracted_texts {
-            println!("{}  [+] Part trouvé : {}", indent, text["content-type"]);
-            // Vous avez accès au contenu via text["content"]
-        }
-    }
-
-    // Appel récursif pour parcourir les enfants du thread
-    for reply in replies {
-        process_node(reply, depth + 1);
-    }
+#[derive(Clone, Copy, PartialEq)]
+enum BodyView {
+    Html,
+    Text,
 }
 
-/// Cherche récursivement dans les `parts` du corps du message
-pub fn find_text_parts(parts: &[Value]) -> Vec<&Value> {
-    let mut found = Vec::new();
+struct Collect<'a> {
+    inline_images: &'a mut Vec<AttachmentDto>,
+    attachments: &'a mut Vec<AttachmentDto>,
+    invitations: &'a mut Vec<InvitationDto>,
+}
 
+fn extract_body(parts: &[Value], view: BodyView, mut collect: Option<&mut Collect>) -> Vec<Piece> {
+    let mut pieces = Vec::new();
     for part in parts {
-        if let Some(content_type) = part.get("content-type").and_then(|v| v.as_str()) {
-            if content_type == "text/plain" || content_type == "text/html" {
-                found.push(part);
-            }
-        }
+        extract_parts(part, view, &mut pieces, collect.as_deref_mut());
+    }
+    pieces
+}
 
-        // Si ce part contient d'autres sous-parts (ex: multipart/alternative)
-        if let Some(sub_parts) = part.get("content").and_then(|v| v.as_array()) {
-            found.extend(find_text_parts(sub_parts));
+fn str_field(part: &Value, key: &str) -> Option<String> {
+    part.get(key).and_then(|v| v.as_str()).map(str::to_string)
+}
+
+/// Parcourt récursivement une part MIME. Types et dispositions sont comparés
+/// sans tenir compte de la casse (Sympa envoie `TEXT/PLAIN`).
+fn extract_parts(part: &Value, view: BodyView, pieces: &mut Vec<Piece>, mut collect: Option<&mut Collect>) {
+    let content_type = str_field(part, "content-type").unwrap_or_default().to_ascii_lowercase();
+    let disposition = str_field(part, "content-disposition").unwrap_or_default().to_ascii_lowercase();
+    let part_id = part.get("id").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+    let filename = str_field(part, "filename");
+    let content_id = str_field(part, "content-id");
+    let is_attachment = filename.is_some() || disposition == "attachment";
+
+    // 1. Texte du corps
+    let text = part.get("content").and_then(|v| v.as_str());
+    if content_type == "text/html" && !is_attachment {
+        if let Some(content) = text {
+            pieces.push(Piece::Html(content.to_string()));
+        }
+    } else if content_type == "text/plain" && !is_attachment {
+        if let Some(content) = text {
+            pieces.push(Piece::Text(content.to_string()));
         }
     }
 
-    found
+    // 2. Image inline / 3. pièce jointe / invitation d'agenda
+    if let Some(c) = collect.as_deref_mut() {
+        if content_type == "text/calendar" {
+            if let Some(invitation) = text.and_then(crate::ics::parse_invitation) {
+                c.invitations.push(InvitationDto { part_id, invitation });
+            }
+        }
+        if content_id.is_some() && content_type.starts_with("image/") {
+            c.inline_images.push(AttachmentDto {
+                part_id,
+                filename: filename.clone().unwrap_or_else(|| "image".to_string()),
+                content_type: content_type.clone(),
+                content_id: content_id.clone(),
+            });
+        } else if is_attachment {
+            c.attachments.push(AttachmentDto {
+                part_id,
+                filename: filename.clone().unwrap_or_else(|| "fichier_sans_nom".to_string()),
+                content_type: content_type.clone(),
+                content_id: content_id.clone(),
+            });
+        }
+    }
+
+    let Some(sub_parts) = part.get("content").and_then(|v| v.as_array()) else {
+        return;
+    };
+
+    // 4. Message joint (message/rfc822) : notmuch donne [{headers, body}].
+    //    Affiché dans le corps sauf s'il est une vraie pièce jointe.
+    if content_type == "message/rfc822" {
+        if is_attachment {
+            return;
+        }
+        for embedded in sub_parts {
+            let headers = embedded.get("headers");
+            let header = |k: &str| headers.and_then(|h| str_field(h, k)).filter(|v| !v.is_empty());
+            let fields: Vec<(&'static str, String)> = [("De", "From"), ("À", "To"), ("Cc", "Cc"), ("Date", "Date"), ("Objet", "Subject")]
+                .into_iter()
+                .filter_map(|(label, key)| header(key).map(|v| (label, v)))
+                .collect();
+            if !fields.is_empty() {
+                pieces.push(Piece::Headers(fields));
+            }
+            if let Some(body) = embedded.get("body").and_then(|v| v.as_array()) {
+                for p in body {
+                    extract_parts(p, view, pieces, collect.as_deref_mut());
+                }
+            }
+        }
+        return;
+    }
+
+    // 5. multipart/alternative : une seule version, celle de la vue demandée
+    //    (la dernière qui en contient, selon la RFC 2046), sinon la dernière non vide.
+    if content_type == "multipart/alternative" {
+        let mut best: Option<Vec<Piece>> = None;
+        let mut best_matches = false;
+        for sub in sub_parts {
+            let mut sub_pieces = Vec::new();
+            extract_parts(sub, view, &mut sub_pieces, collect.as_deref_mut());
+            let matches = sub_pieces.iter().any(|p| match view {
+                BodyView::Html => matches!(p, Piece::Html(_)),
+                BodyView::Text => matches!(p, Piece::Text(_)),
+            });
+            if !sub_pieces.is_empty() && (matches || !best_matches) {
+                best_matches = matches;
+                best = Some(sub_pieces);
+            }
+        }
+        pieces.extend(best.unwrap_or_default());
+        return;
+    }
+
+    // 6. Autres multipart (mixed, related...) : tout, dans l'ordre
+    for sub in sub_parts {
+        extract_parts(sub, view, pieces, collect.as_deref_mut());
+    }
+}
+
+fn escape_html(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// Corps HTML s'il existe au moins une part HTML ; les parts texte voisines
+/// (ex. l'avis de modération Sympa) sont converties pour ne pas disparaître.
+fn render_html(pieces: &[Piece]) -> Option<String> {
+    if !pieces.iter().any(|p| matches!(p, Piece::Html(_))) {
+        return None;
+    }
+    let mut out = String::new();
+    let mut after_headers = false;
+    for (i, piece) in pieces.iter().enumerate() {
+        if i > 0 && !after_headers {
+            out.push_str("<hr>");
+        }
+        after_headers = false;
+        match piece {
+            Piece::Html(h) => out.push_str(h),
+            Piece::Text(t) => {
+                out.push_str("<div style=\"white-space: pre-wrap\">");
+                out.push_str(&escape_html(t));
+                out.push_str("</div>");
+            }
+            Piece::Headers(fields) => {
+                out.push_str("<div class=\"embedded-message-headers\">");
+                for (label, value) in fields {
+                    out.push_str(&format!("<div><strong>{} :</strong> {}</div>", label, escape_html(value)));
+                }
+                out.push_str("</div>");
+                after_headers = true;
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Corps texte (repli quand il n'y a pas de HTML).
+fn render_text(pieces: &[Piece]) -> Option<String> {
+    if !pieces.iter().any(|p| matches!(p, Piece::Text(_))) {
+        return None;
+    }
+    let mut out = String::new();
+    let mut after_headers = false;
+    for piece in pieces {
+        let chunk = match piece {
+            Piece::Text(t) => t.clone(),
+            Piece::Html(_) => continue,
+            Piece::Headers(fields) => fields.iter().map(|(l, v)| format!("{} : {}", l, v)).collect::<Vec<_>>().join("\n"),
+        };
+        if !out.is_empty() {
+            out.push_str(if after_headers { "\n\n" } else { "\n\n---\n\n" });
+        }
+        after_headers = matches!(piece, Piece::Headers(_));
+        out.push_str(&chunk);
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SHOW_THREAD: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/fixtures/notmuch/show_thread.json"
+    ));
+
+    #[test]
+    fn parses_thread_tree_and_headers() {
+        let threads = parse_to_dtos(SHOW_THREAD).unwrap();
+        assert_eq!(threads.len(), 1);
+        let root = &threads[0].roots[0];
+        assert_eq!(root.id, "root@example.org");
+        assert_eq!(root.subject, "Rapport");
+        assert_eq!(root.from, "Alice <alice@example.org>");
+        assert_eq!(root.cc, "carol@example.org");
+        assert_eq!(root.timestamp, 1765900000);
+        assert_eq!(root.replies.len(), 1);
+        let reply = &root.replies[0];
+        assert_eq!(reply.subject, "Re: Rapport");
+        // Missing optional headers become empty strings.
+        assert_eq!(reply.to, "");
+        assert_eq!(reply.text_body.as_deref(), Some("Merci"));
+        assert!(reply.html_body.is_none());
+    }
+
+    #[test]
+    fn dispatches_bodies_inline_images_and_attachments() {
+        let threads = parse_to_dtos(SHOW_THREAD).unwrap();
+        let root = &threads[0].roots[0];
+        assert_eq!(root.text_body.as_deref(), Some("Bonjour Bob"));
+        assert_eq!(root.html_body.as_deref(), Some("<p>Bonjour <img src=\"cid:logo@x\"></p>"));
+
+        assert_eq!(root.inline_images.len(), 1);
+        assert_eq!(root.inline_images[0].part_id, 6);
+        assert_eq!(root.inline_images[0].content_id.as_deref(), Some("logo@x"));
+
+        // A text/plain attachment is an attachment, not body text.
+        let names: Vec<_> = root.attachments.iter().map(|a| (a.part_id, a.filename.as_str())).collect();
+        assert_eq!(names, vec![(7, "rapport.pdf"), (8, "notes.txt")]);
+    }
+
+    #[test]
+    fn inline_rfc822_and_uppercase_text_plain_are_shown() {
+        let threads = parse_to_dtos(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/fixtures/notmuch/show_moderation.json"
+        )))
+        .unwrap();
+        let sympa = &threads[0].roots[0];
+        let html = sympa.html_body.as_deref().expect("html body");
+        // Sympa's TEXT/PLAIN notice is kept (escaped) before the moderated message.
+        let notice = html.find("Pour distribuer le message &lt;ci-joint&gt;").expect("notice");
+        let from = html.find("<strong>De :</strong> Alice &lt;alice@example.org&gt;").expect("headers");
+        let body = html.find("<p>Bonjour à tous</p>").expect("embedded html");
+        assert!(notice < from && from < body, "{html}");
+        // Only the HTML alternative is in the HTML view.
+        assert_eq!(html.matches("Bonjour à tous").count(), 1, "{html}");
+        let text = sympa.text_body.as_deref().unwrap();
+        assert!(text.contains("Objet : Séminaire") && text.ends_with("Bonjour à tous"), "{text}");
+        assert!(sympa.attachments.is_empty());
+
+        // A forwarded message attached as a file stays an attachment.
+        let fwd = &threads[0].roots[1];
+        assert_eq!(fwd.text_body.as_deref(), Some("Pour info"));
+        assert!(fwd.html_body.is_none());
+        assert_eq!(fwd.attachments.len(), 1);
+        assert_eq!(fwd.attachments[0].content_type, "message/rfc822");
+    }
+
+    #[test]
+    fn rejects_invalid_json() {
+        let err = parse_to_dtos("{not json").unwrap_err().to_string();
+        assert!(err.contains("Erreur parsing JSON notmuch"), "{err}");
+    }
+
+    #[test]
+    fn reply_body_quotes_original_headers_and_content() {
+        let original = Message {
+            id: "t1".into(),
+            subject: " Rapport ".into(),
+            from: "Alice".into(),
+            to: "Bob".into(),
+            date: "hier".into(),
+            body: "<p>Contenu</p>".into(),
+            tags: vec![],
+            is_read: true,
+            has_attachments: false,
+        };
+        let html = prepare_reply_body(&original);
+        for expected in ["<b>De: </b> Alice", "<b>À: </b> Bob", "<b>Objet: </b>Rapport<", "<p>Contenu</p>"] {
+            assert!(html.contains(expected), "missing {expected:?} in {html}");
+        }
+    }
 }

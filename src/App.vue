@@ -1,7 +1,13 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, provide, computed } from "vue";
+import { ref, onMounted, onUnmounted, provide, computed, nextTick } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import type { Message, FolderNode, AppConfig, MessageDto, SearchResult } from "./types";
+import type { Message, FolderNode, AppConfig, MessageDto, SearchResult, ThreadDto, Mailto, OutboxEntry } from "./types";
+import ShortcutsHelp from "./components/ShortcutsHelp.vue";
+import InboxSummary from "./components/InboxSummary.vue";
+import MailingLists from "./components/MailingLists.vue";
+import NaturalSearch from "./components/NaturalSearch.vue";
+import OutboxView from "./components/OutboxView.vue";
+import { useKeyboardShortcuts } from "./composables/useKeyboardShortcuts";
 import MailDetail from "./components/MailDetail.vue";
 import FolderTree from "./components/FolderTree.vue";
 import ComposeView from './components/ComposeView.vue';
@@ -10,6 +16,13 @@ import { listen, UnlistenFn } from "@tauri-apps/api/event";
 
 
 const searchQuery = ref("");
+// Recherche en langage naturel (✨) : la requête générée est montrée avant d'être lancée.
+const naturalSearchOpen = ref(false);
+function runNaturalSearch(query: string) {
+  searchQuery.value = query;
+  naturalSearchOpen.value = false;
+  searchResetPage();
+}
 const messages = ref<Message[]>([]);
 const selectedMessageId = ref<string | null>(null);
 const isLoading = ref(false);
@@ -140,7 +153,7 @@ async function searchResetPage(sort: string = "newest-first", customQuery: strin
 
 }
 
-async function search(sort: string = "newest-first", customQuery: string = "",page: number = 1) {
+async function search(sort: string = "newest-first", customQuery: string = "",page: number = currentPage.value) {
   isLoading.value = true;
   error.value = null;
   const limit = config.value?.limit? config.value?.limit:1000;
@@ -168,6 +181,7 @@ async function search(sort: string = "newest-first", customQuery: string = "",pa
 
      messages.value = response.messages;
     totalResults.value = response.total;
+        scrollToSelectedMessage();
 
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -179,27 +193,85 @@ async function search(sort: string = "newest-first", customQuery: string = "",pa
 
 function selectMessage(id: string) {
 
-  //  selectedMessageId.value = null; // Reset to trigger re-render
-
+  selectedMessageId.value = null; // Reset to trigger re-render
   selectedMessageId.value = id;
   openThread(id);
 }
 
 
+// --- Listes de diffusion ---
+const selectedListTag = ref<string | null>(null);
+const listsRefreshKey = ref(0);
+
+function onListSelected(tag: string) {
+  selectedListTag.value = tag;
+  currentPath.value = null;
+  searchQuery.value = `tag:"${tag}"`;
+  searchResetPage();
+}
+
+function onListChanged(tag: string) {
+  if (selectedListTag.value === tag) search();
+}
+
+function openComposePrefilled(mailto: Mailto) {
+  const newId = crypto.randomUUID();
+  openTabs.value.push({
+    id: newId,
+    replyMode: 'new',
+    type: 'COMPOSE',
+    title: `Nouveau message`,
+    originalMessageId: '',
+    isHtml: true,
+    message: null,
+    prefill: mailto,
+  });
+  activeTabId.value = newId;
+}
+
 function onFolderSelected(path: string) {
+  selectedListTag.value = null;
+  searchQuery.value = "";
   currentPath.value = path;
   currentPage.value=1
   search();
 }
 
 let unlistenMailSync: UnlistenFn | null = null;
+let unlistenOpenThread: UnlistenFn | null = null;
+let unlistenOutbox: UnlistenFn | null = null;
+
+// --- Boîte d'envoi ---
+const outboxCount = ref(0);
+const outboxStopped = ref(0);
+async function refreshOutboxCount() {
+  try {
+    const entries = await invoke<OutboxEntry[]>('outbox_list');
+    outboxCount.value = entries.length;
+    outboxStopped.value = entries.filter(e => e.stopped).length;
+  } catch { /* indicateur seulement */ }
+}
+function openOutboxTab() {
+  const existing = openTabs.value.find(t => t.type === 'OUTBOX');
+  if (existing) { activeTabId.value = existing.id; return; }
+  const id = crypto.randomUUID();
+  openTabs.value.push({ id, type: 'OUTBOX', replyMode: 'none', title: "📤 Envoi en attente", isHtml: true, message: null });
+  activeTabId.value = id;
+}
 
 onMounted(async () => {
   await initApp();
   document.addEventListener('click', closeContextMenu);
 
    // 2. Écoute l'événement émis par Rust
+  refreshOutboxCount();
+  unlistenOutbox = await listen("outbox-changed", refreshOutboxCount);
+  // Clic sur une notification de nouveau message : ouvrir le fil.
+  unlistenOpenThread = await listen<string>("open-thread", (event) => {
+    if (typeof event.payload === 'string' && event.payload) selectMessage(event.payload);
+  });
   unlistenMailSync = await listen("mail-synced", (accountName) => {
+    listsRefreshKey.value++;
     console.error("📨 Événement mail-synced reçu depuis Rust ! Lancement de la recherche...", accountName.payload,config.value?.maildir_stores);    
     config.value?.maildir_stores?.filter(acc => acc.accountname === accountName.payload).forEach(acc => {
       console.error(`📨 Synchronisation terminée pour le compte ${acc.name} : ${acc.accountname} (${acc.path})`);
@@ -216,13 +288,19 @@ onMounted(async () => {
 
 interface Tab {
   id: string;
-  type: 'VIEW' | 'COMPOSE';
+  type: 'VIEW' | 'COMPOSE' | 'SUMMARY' | 'OUTBOX';
   replyMode: 'reply' | 'reply-all' | 'forward' | 'new' | 'editasnew' |'none';
   title: string;
   threadId?: string; // For VIEW
   originalMessageId?: string; // For COMPOSE (to know who we are replying to)
   isHtml: boolean,
   message: MessageDto | null
+  /** Texte placé en tête d'une réponse (ex. réponse rapide suggérée par l'IA). */
+  initialText?: string
+  /** Fils non lus figés à l'ouverture d'un onglet de résumé IA. */
+  summaryThreads?: Message[]
+  /** Nouveau message pré-rempli (ex. désinscription d'une liste). */
+  prefill?: Mailto
 }
 
 const openTabs = ref<Tab[]>([]);
@@ -251,7 +329,8 @@ function openThread(id: string) {
 
 
 
-const openReply = (message: MessageDto, subject: string, replyMode: 'reply' | 'reply-all' | 'forward' | 'editasnew'| 'new' | 'none'
+const openReply = (message: MessageDto, subject: string, replyMode: 'reply' | 'reply-all' | 'forward' | 'editasnew'| 'new' | 'none',
+  initialText?: string
 ) => {
   const newId = crypto.randomUUID();
 
@@ -262,7 +341,8 @@ const openReply = (message: MessageDto, subject: string, replyMode: 'reply' | 'r
     title: replyMode === 'reply' ? 'reply' : replyMode === 'reply-all' ? 'reply-all' : 'forward' + `: ${subject}`,
     originalMessageId: message.id,
     isHtml: message.htmlBody !== null && message.htmlBody !== '',
-    message: message
+    message: message,
+    initialText
   });
 
   activeTabId.value = newId;
@@ -295,7 +375,8 @@ const closeTab = (id: string): void => {
 
 // Quand l'utilisateur a cliqué sur "Enregistrer" dans la modale
 function onConfigUpdated(newConfig: AppConfig) {
-  config.value = newConfig;
+  // Settings do not edit favorite lists (the backend keeps them too).
+  config.value = { ...newConfig, favorite_lists: newConfig.favorite_lists ?? config.value?.favorite_lists };
   pageSize.value = config.value.limit 
   searchResetPage();
   // Optionnel : Relancer un scanFolders ou recharger la racine si root_mail_dir a changé
@@ -373,6 +454,8 @@ const closeContextMenu = () => {
 // Écouteur global pour fermer le menu quand on clique ailleurs
 onUnmounted(() => {
   document.removeEventListener('click', closeContextMenu);
+  unlistenOpenThread?.();
+  unlistenOutbox?.();
   if (unlistenMailSync) {
     unlistenMailSync();
   }  
@@ -424,7 +507,7 @@ function resetAutoSearchTimer() {
   autoSearchTimer = setTimeout(() => {
     // On relance la recherche sans bloquer l'UI
     search();
-  }, 120_000); 
+  },  120_000); 
 }
 
 // Nettoyage à la fermeture
@@ -464,6 +547,160 @@ const markAsRead = (messageId:string)=>{
   });
 }
 
+// --- Raccourcis clavier (table : composables/useKeyboardShortcuts.ts) ---
+const searchInputRef = ref<HTMLInputElement | null>(null);
+const showShortcutsHelp = ref(false);
+// Résumé IA dans un onglet : il reste ouvert pendant qu'on lit les fils résumés.
+function openSummaryTab() {
+  const unread = messages.value.filter(m => m.tags.includes('unread'))
+  const time = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(new Date())
+  const id = crypto.randomUUID()
+  openTabs.value.push({
+    id,
+    type: 'SUMMARY',
+    replyMode: 'none',
+    title: `✨ Résumé ${time}`,
+    isHtml: true,
+    message: null,
+    summaryThreads: unread.map(m => ({ ...m, tags: [...m.tags] })),
+  })
+  activeTabId.value = id
+}
+// Fil chargé par chaque onglet de lecture, pour répondre au clavier (r / a / f).
+const threadsByTab = new Map<string, ThreadDto[]>();
+
+function moveCursor(delta: number) {
+  if (messages.value.length === 0) return;
+  const current = lastSelectedIndex.value ?? (delta > 0 ? -1 : messages.value.length);
+  const index = Math.min(messages.value.length - 1, Math.max(0, current + delta));
+  const msg = messages.value[index];
+  selectedIds.value = new Set([msg.id]);
+  lastSelectedIndex.value = index;
+  selectedMessageId.value = msg.id;
+  nextTick(() => messageListRef.value
+    ?.querySelector(`[data-id="${CSS.escape(msg.id)}"]`)
+    ?.scrollIntoView({ block: 'nearest' }));
+}
+
+const cursorMessage = () =>
+  lastSelectedIndex.value !== null ? messages.value[lastSelectedIndex.value] : undefined;
+
+function toggleCursorSelection() {
+  const msg = cursorMessage();
+  if (!msg) return;
+  const next = new Set(selectedIds.value);
+  if (next.has(msg.id)) next.delete(msg.id); else next.add(msg.id);
+  selectedIds.value = next;
+}
+
+async function toggleReadSelection() {
+  const ids = [...selectedIds.value];
+  if (ids.length === 0) return;
+  const selected = messages.value.filter(m => selectedIds.value.has(m.id));
+  const markRead = selected.some(m => m.tags.includes('unread'));
+  try {
+    await invoke('modify_thread_tag', { threadIds: ids, tag: 'unread', action: markRead ? 'remove' : 'add' });
+    selected.forEach(m => {
+      m.tags = markRead ? m.tags.filter(t => t !== 'unread') : [...new Set([...m.tags, 'unread'])];
+    });
+  } catch (e) {
+    error.value = String(e);
+  }
+}
+
+// Sourdine : sur la sélection, sinon sur le fil sous le curseur.
+async function toggleMuteSelection() {
+  const selected = selectedIds.value.size
+    ? messages.value.filter(m => selectedIds.value.has(m.id))
+    : [cursorMessage()].filter((m): m is Message => !!m);
+  if (!selected.length) return;
+  const mute = !selected.every(m => m.tags.includes('muted'));
+  try {
+    await invoke('set_thread_muted', { threadIds: selected.map(m => m.id), muted: mute });
+    selected.forEach(m => {
+      m.tags = mute
+        ? [...new Set([...m.tags.filter(t => t !== 'inbox'), 'muted'])]
+        : m.tags.filter(t => t !== 'muted');
+    });
+  } catch (e) {
+    error.value = String(e);
+  }
+}
+
+// Dernier message (le plus récent) du fil ouvert dans l'onglet actif.
+function latestMessageOfActiveThread(): MessageDto | undefined {
+  const tab = openTabs.value.find(t => t.id === activeTabId.value);
+  if (!tab || tab.type !== 'VIEW') return undefined;
+  const all: MessageDto[] = [];
+  const walk = (m: MessageDto) => { all.push(m); m.replies.forEach(walk); };
+  threadsByTab.get(tab.id)?.forEach(t => t.roots.forEach(walk));
+  return all.reduce<MessageDto | undefined>((a, m) => (!a || m.timestamp > a.timestamp ? m : a), undefined);
+}
+
+function replyFromKeyboard(mode: 'reply' | 'reply-all' | 'forward') {
+  const msg = latestMessageOfActiveThread();
+  if (msg) openReply(msg, msg.subject, mode);
+}
+
+function cycleTab(delta: number) {
+  const tabs = openTabs.value;
+  if (tabs.length === 0) return;
+  const i = tabs.findIndex(t => t.id === activeTabId.value);
+  activeTabId.value = tabs[(i + delta + tabs.length) % tabs.length].id;
+}
+
+useKeyboardShortcuts({
+  next: () => moveCursor(1),
+  previous: () => moveCursor(-1),
+  open: () => { const msg = cursorMessage(); if (msg) selectMessage(msg.id); },
+  toggleSelection: toggleCursorSelection,
+  selectAll,
+  delete: () => { if (selectedIds.value.size) deleteThread(); },
+  spam: () => { if (selectedIds.value.size) spamThread(); },
+  toggleRead: toggleReadSelection,
+  toggleMute: toggleMuteSelection,
+  compose: openTabsNew,
+  reply: () => replyFromKeyboard('reply'),
+  replyAll: () => replyFromKeyboard('reply-all'),
+  forward: () => replyFromKeyboard('forward'),
+  focusSearch: () => { searchInputRef.value?.focus(); searchInputRef.value?.select(); },
+  closeTab: () => { if (activeTabId.value) { threadsByTab.delete(activeTabId.value); closeTab(activeTabId.value); } },
+  nextTab: () => cycleTab(1),
+  previousTab: () => cycleTab(-1),
+  escape: () => {
+    closeContextMenu();
+    showShortcutsHelp.value = false;
+    if (document.activeElement === searchInputRef.value) searchInputRef.value?.blur();
+  },
+  help: () => { showShortcutsHelp.value = !showShortcutsHelp.value; },
+}, { isHelpOpen: () => showShortcutsHelp.value });
+
+// Référence vers le conteneur scrollable
+const messageListRef = ref<HTMLElement | null>(null);
+
+// Fonction pour recentrer sur le message sélectionné
+async function scrollToSelectedMessage() {
+  if (!selectedMessageId.value) return;
+
+  // Attendre que Vue ait mis à jour le DOM avec la nouvelle liste
+  await nextTick();
+
+  if (messageListRef.value) {
+    // Rechercher l'élément HTML correspondant à l'ID sélectionné
+    const selectedEl = messageListRef.value.querySelector<HTMLElement>(
+      `[data-id="${selectedMessageId.value}"]`
+    );
+
+    if (selectedEl) {
+      // scrollIntoView avec block: 'center' centre l'élément verticalement
+      selectedEl.scrollIntoView({
+        block: 'center',
+        behavior: 'auto' // Utilisez 'smooth' pour une animation fluide, ou 'auto' pour un saut instantané silencieux
+      });
+    }
+  }
+}
+
 </script>
 
 <template>
@@ -476,18 +713,22 @@ const markAsRead = (messageId:string)=>{
       <div class="p-4 border-b border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
         <div class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Search</div>
         <div class="flex gap-2">
-          <input v-model="searchQuery" @keyup.enter="searchResetPage()" placeholder="Search messages..."
+          <input ref="searchInputRef" v-model="searchQuery" @keyup.enter="searchResetPage()" placeholder="Search messages..."
             class="w-full px-3 py-2 text-sm border rounded-md bg-gray-50 dark:bg-zinc-900 border-gray-300 dark:border-zinc-700 focus:ring-2 focus:ring-blue-500 outline-none" />
           <button @click="searchResetPage()"
             class="px-3 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 text-sm transition-colors">
             Search
           </button>
+          <button v-if="config?.llm?.api_url && config?.llm?.model" type="button" data-natural-toggle
+            @click="naturalSearchOpen = !naturalSearchOpen"
+            :class="naturalSearchOpen ? 'bg-violet-600 text-white' : 'bg-violet-50 text-violet-700 hover:bg-violet-100'"
+            class="px-2 py-2 rounded-md border border-violet-200 text-sm" title="Recherche en langage naturel (IA)">✨</button>
         </div>
+        <NaturalSearch v-if="naturalSearchOpen" @run="runNaturalSearch" />
       </div>
 
       <!-- Folder Tree Section (NOW AT THE BOTTOM) -->
       <div class="flex-1 overflow-hidden flex flex-col">
-        <!-- <ComposeEmailModal/>-->
 
         <div class="flex gap-2">
           <button @click="openTabsNew"
@@ -505,6 +746,16 @@ const markAsRead = (messageId:string)=>{
 
         <div class="flex-1 overflow-y-auto">
           <FolderTree :nodes="folderTree" :selected-path="currentPath" @folder-selected="onFolderSelected" />
+          <button v-if="outboxCount" type="button" data-outbox-indicator
+            class="mx-3 mt-2 w-[calc(100%-1.5rem)] flex items-center gap-2 px-2 py-1.5 text-xs rounded-md border"
+            :class="outboxStopped ? 'border-red-200 bg-red-50 text-red-700' : 'border-amber-200 bg-amber-50 text-amber-800'"
+            title="Messages non envoyés : réseau ou serveur indisponible" @click="openOutboxTab">
+            📤 Envoi en attente ({{ outboxCount }})<span v-if="outboxStopped" class="ml-auto">{{ outboxStopped }} en échec</span>
+          </button>
+          <MailingLists :selected-tag="selectedListTag" :refresh-key="listsRefreshKey"
+            :favorites="config?.favorite_lists ?? []"
+            @favorites-changed="favs => { if (config) config.favorite_lists = favs }"
+            @select="onListSelected" @changed="onListChanged" @compose="openComposePrefilled" />
           <div v-if="isScanning" class="p-4 text-center text-xs text-gray-500">Scanning folders...</div>
           <div v-else-if="error" class="p-4 text-center text-xs text-red-500">{{ error }}</div>
         </div>
@@ -543,6 +794,13 @@ const markAsRead = (messageId:string)=>{
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
           </button>
+
+          <!-- Résumé IA des fils non lus -->
+          <button v-if="config?.llm?.api_url && config?.llm?.model"
+            @click="openSummaryTab"
+            title="Résumer les fils non lus de cette liste avec l'IA"
+            class="p-1.5 text-purple-600 dark:text-purple-300 rounded hover:bg-purple-100 dark:hover:bg-zinc-700 transition-colors text-sm leading-none"
+          >✨</button>
 
           <!-- Select All -->
           <button 
@@ -611,12 +869,14 @@ const markAsRead = (messageId:string)=>{
 
         </div>
       </div>
-      <div class="flex-1 overflow-y-auto relative">
+      <div ref="messageListRef"  class="flex-1 overflow-y-auto relative">
         <div v-if="isLoading" class="p-8 text-center text-gray-500">Searching...</div>
         <div v-else-if="error" class="p-8 text-center text-red-500">{{ error }}</div>
 
         <ul v-else class="divide-y divide-gray-100 dark:divide-zinc-800">
-          <li v-for="(msg, index) in messages" :key="msg.id" @click="handleRowClick($event, msg, index)"
+          <li v-for="(msg, index) in messages" :key="msg.id"
+           :data-id="msg.id"
+          @click="handleRowClick($event, msg, index)"
             @dblclick="selectMessage(msg.id)"
             class="relative p-4 pl-6 cursor-pointer transition-colors border-l-4 group select-none" :class="[
               // 1. STYLE SÉLECTIONNÉ
@@ -637,7 +897,7 @@ const markAsRead = (messageId:string)=>{
             <div class="flex justify-between items-start mb-1 gap-2">
               <div class="truncate text-sm flex-1"
                 :class="msg.tags.includes('unread') ? 'font-bold text-gray-900 dark:text-zinc-100' : 'font-medium'">
-                {{ msg.subject }}
+                <span v-if="msg.tags.includes('muted')" class="mr-1" title="Fil en sourdine" aria-label="En sourdine">🔕</span>{{ msg.subject }}
               </div>
 
               <div class="text-xs whitespace-nowrap"
@@ -700,6 +960,13 @@ const markAsRead = (messageId:string)=>{
               :message-id="tab.threadId!" 
               :exclude="searchQuery.includes('tag:deleted') || searchQuery.includes('tag:spam')"
               @mark-as-read="markAsRead"
+              @loaded="(details: ThreadDto[]) => threadsByTab.set(tab.id, details)"
+            />
+            <OutboxView v-else-if="tab.type === 'OUTBOX'" />
+            <InboxSummary
+              v-else-if="tab.type === 'SUMMARY'"
+              :messages="tab.summaryThreads ?? []"
+              @open="selectMessage"
             />
             <ComposeView 
               v-else 
@@ -707,6 +974,8 @@ const markAsRead = (messageId:string)=>{
               @close="closeTab" 
               :message="tab.message" 
               :reply-mode="tab.replyMode"
+              :initial-text="tab.initialText"
+              :prefill="tab.prefill"
               :isHtml="tab.isHtml" 
               :message-id="tab.originalMessageId!" 
               :tabs-id="tab.id" 
@@ -752,5 +1021,7 @@ const markAsRead = (messageId:string)=>{
       </Teleport>
 
     </main>
+    <ShortcutsHelp v-if="showShortcutsHelp" @close="showShortcutsHelp = false" />
+
   </div>
 </template>

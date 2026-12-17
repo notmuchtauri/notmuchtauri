@@ -1,0 +1,48 @@
+[[
+  [
+    {
+      "id": "sympa.123@lists.example.org", "match": true, "excluded": false,
+      "filename": ["/mail/INBOX/cur/2:2,S"], "timestamp": 1765910000,
+      "date_relative": "Today 11:00", "tags": ["inbox"], "duplicate": 1,
+      "headers": {"Subject": "Message à modérer de alice@example.org pour la liste tous",
+                  "From": "Sympa <sympa@lists.example.org>", "To": "moderator@example.org",
+                  "Date": "Wed, 16 Dec 2026 11:00:00 +0100"},
+      "body": [{
+        "id": 1, "content-type": "multipart/mixed", "content": [
+          {"id": 2, "content-type": "TEXT/PLAIN", "content-disposition": "INLINE",
+           "content": "Pour distribuer le message <ci-joint> : cliquez ici"},
+          {"id": 3, "content-type": "message/rfc822", "content-disposition": "inline", "content": [{
+            "headers": {"Subject": "Séminaire", "From": "Alice <alice@example.org>",
+                        "To": "tous@lists.example.org", "Date": "Wed, 16 Dec 2026 10:55:00 +0100"},
+            "body": [{
+              "id": 4, "content-type": "multipart/alternative", "content": [
+                {"id": 5, "content-type": "text/plain", "content": "Bonjour à tous"},
+                {"id": 6, "content-type": "text/html", "content": "<p>Bonjour à tous</p>"}
+              ]
+            }]
+          }]}
+        ]
+      }]
+    },
+    []
+  ],
+  [
+    {
+      "id": "fwd@example.org", "match": true, "excluded": false,
+      "filename": ["/mail/INBOX/cur/3:2,S"], "timestamp": 1765911000,
+      "date_relative": "Today 11:10", "tags": ["inbox"], "duplicate": 1,
+      "headers": {"Subject": "Fwd: Séminaire", "From": "Bob <bob@example.org>",
+                  "To": "moderator@example.org", "Date": "Wed, 16 Dec 2026 11:10:00 +0100"},
+      "body": [{
+        "id": 1, "content-type": "multipart/mixed", "content": [
+          {"id": 2, "content-type": "text/plain", "content": "Pour info"},
+          {"id": 3, "content-type": "message/rfc822", "content-disposition": "attachment", "content": [{
+            "headers": {"Subject": "Séminaire", "From": "Alice <alice@example.org>"},
+            "body": [{"id": 4, "content-type": "text/plain", "content": "Bonjour à tous"}]
+          }]}
+        ]
+      }]
+    },
+    []
+  ]
+]]

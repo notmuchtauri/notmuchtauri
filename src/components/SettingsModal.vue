@@ -16,6 +16,7 @@
     <Teleport to="body">
       <div 
         v-if="isOpen" 
+        role="dialog" aria-modal="true"
         class="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-gray-900 bg-opacity-50 backdrop-blur-sm"
         @click="closeModal"
       >
@@ -69,6 +70,11 @@
                   <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1">Hôte LanguageTool</label>
                   <input v-model="localConfig.lthostport" type="text" placeholder="http://localhost:8081" class="form-input" />
                 </div>
+                <label class="md:col-span-2 flex items-center gap-2 text-sm text-gray-700 dark:text-zinc-300" data-setting-notifications>
+                  <input v-model="notificationsEnabled" type="checkbox" />
+                  Notifications de bureau pour les nouveaux messages
+                  <span class="text-xs text-gray-500">(boîte de réception, hors listes de diffusion et fils en sourdine)</span>
+                </label>
               </div>
             </section>
 
@@ -87,6 +93,11 @@
                 <div>
                   <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1">Clé API (Bearer)</label>
                   <input v-model="localConfig.llm.api_key" type="password" placeholder="sk-..." class="form-input" />
+                </div>
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1">Langue de traduction</label>
+                  <input v-model="localConfig.translate_language" type="text" placeholder="français" maxlength="40"
+                    class="form-input" data-setting-translate-language />
                 </div>
               </div>
             </section>
@@ -131,6 +142,9 @@
                 </div>
               </div>
             </section>
+
+            <!-- Section : Règles de tri -->
+            <TagRulesEditor v-model="ruleDrafts" />
 
             <!-- Section : Comptes Email -->
             <section>
@@ -217,6 +231,8 @@
 import { ref, PropType } from 'vue';
 import { invoke } from '@tauri-apps/api/core'; // Ou '@tauri-apps/api/tauri' selon la v1 ou v2
 import { AppConfig } from '../types';
+import TagRulesEditor from './TagRulesEditor.vue';
+import { isBlank, toDraft, toRule, type RuleDraft } from '../utils/tagRules';
 
 
 const props = defineProps({
@@ -232,6 +248,8 @@ const emit = defineEmits<{
 
 const isOpen = ref(false);
 const isSaving = ref(false);
+const ruleDrafts = ref<RuleDraft[]>([]);
+const notificationsEnabled = ref(true);
 
 const localConfig = ref<AppConfig>({
   root_mail_dir:'',
@@ -261,6 +279,8 @@ const openModal = () => {
   // S'assurer que les tableaux et sous-objets existent pour éviter les crashs
   if (!localConfig.value.accounts) localConfig.value.accounts = [];
   if (!localConfig.value.shortcuts) localConfig.value.shortcuts = [];
+  ruleDrafts.value = (localConfig.value.rules ?? []).map(toDraft);
+  notificationsEnabled.value = localConfig.value.notifications !== false;
   if (!localConfig.value.llm) {
     localConfig.value.llm = { api_url: "", api_key: "", model: "" };
   }
@@ -336,7 +356,11 @@ const saveConfig = async () => {
       shortcuts: localConfig.value.shortcuts?.map(short => ({
         ...short,
         shortcut: short.shortcut.trim()
-      })) || []
+      })) || [],
+
+      rules: ruleDrafts.value.filter(d => !isBlank(d)).map(toRule),
+      notifications: notificationsEnabled.value,
+      translate_language: localConfig.value.translate_language?.trim() || undefined,
     };
 
     // Appel à la commande backend Rust

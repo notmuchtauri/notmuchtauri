@@ -2,6 +2,7 @@
   <Teleport to="body">
     <div 
       v-if="isOpen" 
+      role="dialog" aria-modal="true"
       class="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-gray-900 bg-opacity-50 backdrop-blur-sm"
       @click="close"
     >
@@ -94,6 +95,8 @@ import type { MessageDto, AppConfig } from '../types'
 const props = defineProps({
   isOpen: Boolean,
   message: Object as PropType<MessageDto | null>,
+  /** Valeurs proposées (ex. suggestion de l'IA) ; dates au format YYYY-MM-DDTHH:mm. */
+  prefill: Object as PropType<{ summary?: string; start?: string; end?: string | null; location?: string | null } | null>,
 })
 
 
@@ -134,6 +137,20 @@ watch(() => props.isOpen, (newVal) => {
     form.value.summary = props.message.subject || 'Nouveau Rendez-vous'
     form.value.location = ''
     form.value.description = `Suite au mail de : ${props.message.from}\n\n${props.message.textBody || '(Voir mail HTML)'}`
+    const p = props.prefill
+    if (p?.summary) form.value.summary = p.summary
+    if (p?.location) form.value.location = p.location
+    if (p?.start) {
+      form.value.startDate = p.start
+      if (p.end) {
+        form.value.endDate = p.end
+      } else {
+        // Une heure par défaut, calculée en heure locale.
+        const end = new Date(p.start)
+        end.setHours(end.getHours() + 1)
+        form.value.endDate = new Date(end.getTime() - end.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+      }
+    }
   }
 })
 
@@ -188,8 +205,9 @@ const submitIcs = async () => {
 
   // Déterminer la liste finale des adresses
   let recipients: string[] = []
-  if (form.value.recipientMode === 'config' && config()?.calendaremail) {
-    recipients = [config().calendaremail]
+  const calendarEmail = config()?.calendaremail
+  if (form.value.recipientMode === 'config' && calendarEmail) {
+    recipients = [calendarEmail]
   } else {
     // Si on répond à tous, on filtre notre propre adresse si nécessaire
     recipients = getAllRecipients()

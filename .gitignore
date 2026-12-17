@@ -1,0 +1,15 @@
+# Dependencies & build output
+node_modules/
+dist/
+src-tauri/target/
+
+# Local app configuration (personal data, API keys) - see config.example.json
+/config.json
+/src-tauri/config.json
+
+# Editors / OS
+.DS_Store
+*.log
+.vscode/*
+!.vscode/extensions.json
+.idea/

@@ -1,8 +1,9 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::error::Error;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use crate::mbsync_config;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct AccountConfig {
@@ -15,7 +16,7 @@ pub struct AccountConfig {
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct ShortcuConfig {
+pub struct ShortcutConfig {
     pub shortcut: String,
     pub text: String
 }
@@ -39,7 +40,19 @@ pub struct AppConfig {
     pub lthostport: Option<String>,
     pub calendaremail: Option<String>,
     pub llm: Option<LlmConfig>,
-    pub shortcuts: Option<Vec<ShortcuConfig>>
+    pub shortcuts: Option<Vec<ShortcutConfig>>,
+    /// Tagging rules applied after each sync.
+    #[serde(default)]
+    pub rules: Option<Vec<crate::rules::TagRule>>,
+    /// Desktop notifications for new mail (on when absent).
+    #[serde(default)]
+    pub notifications: Option<bool>,
+    /// Language messages are translated into (French when absent).
+    #[serde(default)]
+    pub translate_language: Option<String>,
+    /// Mailing lists (`lists/…` tags) pinned at the top of the Listes panel.
+    #[serde(default)]
+    pub favorite_lists: Option<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -49,7 +62,7 @@ pub struct LlmConfig {
     pub model: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct MaildirStoreConfig {
     pub name: String,
     pub path: String,
@@ -73,39 +86,46 @@ impl Default for AppConfig {
             default_sent_folder: Some("Sent".to_string()),
             rmtmmail: None,
             lthostport: None,
-            calendaremail: Some("barais@irisa.fr".to_string()),
+            calendaremail: None,
             llm: None,
-            shortcuts:None
+            shortcuts:None,
+            rules: None,
+            notifications: None,
+            translate_language: None,
+            favorite_lists: None,
         }
     }
 }
 
-// Structures temporaires pour le parsing de mbsyncrc
-#[derive(Debug, Default)]
-struct TempMaildirStore {
-    name: String,
-    path: String,
-    inbox: String,
-}
+const APP_DIR: &str = "notmuchtauri";
+const CONFIG_FILE: &str = "config.json";
 
-#[derive(Debug, Default)]
-struct TempChannel {
-    far: String,
-    near: String,
+/// Writes atomically (temp file + rename), owner-only on Unix: the file holds API keys.
+pub(crate) fn write_private(path: &Path, content: &str) -> Result<(), Box<dyn Error>> {
+    let dir = path.parent().ok_or("Invalid config path")?;
+    fs::create_dir_all(dir)?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, content)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
+    }
+    fs::rename(&tmp, path)?;
+    Ok(())
 }
-
 
 pub struct ConfigManager;
 
 impl ConfigManager {
 
-fn resolve_config_path(custom_path: &Option<String>, default_filename: &str) -> Option<PathBuf> {
+pub(crate) fn resolve_config_path(custom_path: &Option<String>, default_filename: &str) -> Option<PathBuf> {
         if let Some(path_str) = custom_path {
             if !path_str.trim().is_empty() {
                 // Gère l'expansion du tilde "~/"
-                if path_str.starts_with("~/") {
+                if let Some(rest) = path_str.strip_prefix("~/") {
                     if let Some(mut home) = dirs::home_dir() {
-                        home.push(&path_str[2..]);
+                        home.push(rest);
                         return Some(home);
                     }
                 }
@@ -121,186 +141,6 @@ fn resolve_config_path(custom_path: &Option<String>, default_filename: &str) -> 
         
         None
     }
-
-      /// Parse le fichier .mbsyncrc pour extraire les MaildirStore
- /*     fn parse_mbsyncrc(file_path: Option<PathBuf>) -> Vec<MaildirStoreConfig> {
-        let mut stores = Vec::new();
-        
-        if let Some(path) = file_path {
-            if let Ok(content) = fs::read_to_string(path) {
-                let mut current_name = String::new();
-                let mut current_path = String::new();
-                let mut current_inbox = String::new();
-
-                let mut save_current_store = |name: &mut String, p: &mut String, i: &mut String| {
-                    if !name.is_empty() {
-                        stores.push(MaildirStoreConfig {
-                            name: name.clone(),
-                            // Si le Path ou Inbox ne sont pas définis, on met des valeurs par défaut sécurisées
-                            path: p.clone(),
-                            inbox: i.clone(),
-                        });
-                        *name = String::new();
-                        *p = String::new();
-                        *i = String::new();
-                    }
-                };
-
-                for line in content.lines() {
-                    let line = line.trim();
-                    if line.is_empty() || line.starts_with('#') {
-                        continue;
-                    }
-
-                    let parts: Vec<&str> = line.split_whitespace().collect();
-                    if parts.is_empty() { continue; }
-
-                    match parts[0] {
-                        "MaildirStore" if parts.len() >= 2 => {
-                            save_current_store(&mut current_name, &mut current_path, &mut current_inbox);
-                            current_name = parts[1].to_string();
-                        }
-                        "Path" if parts.len() >= 2 => {
-                            current_path = parts[1].to_string();
-                        }
-                        "Inbox" if parts.len() >= 2 => {
-                            current_inbox = parts[1].to_string();
-                        }
-                        _ => {}
-                    }
-                }
-                // Sauvegarde le dernier bloc lu
-                save_current_store(&mut current_name, &mut current_path, &mut current_inbox);
-            }
-        }
-        stores
-    }*/
-
-       /// Nettoie les valeurs lues (enlève les guillemets et les deux-points ex: ":main-remote:" -> "main-remote")
-    fn clean_val(val: &str) -> String {
-        val.trim().trim_matches('"').trim_matches(':').to_string()
-    }
-     fn parse_mbsyncrc(file_path: Option<PathBuf>) -> Vec<MaildirStoreConfig> {
-        let mut raw_maildirs: Vec<TempMaildirStore> = Vec::new();
-        let mut raw_imap_stores: HashMap<String, String> = HashMap::new(); // StoreName -> AccountName
-        let mut raw_channels: Vec<TempChannel> = Vec::new();
-
-        if let Some(path) = file_path {
-            if let Ok(content) = fs::read_to_string(path) {
-                let mut current_block_type = "";
-                let mut current_maildir = TempMaildirStore::default();
-                let mut current_imap_store_name = String::new();
-                let mut current_imap_account_name = String::new();
-                let mut current_channel = TempChannel::default();
-
-                // Fonction utilitaire pour sauvegarder le bloc précédent avant d'en commencer un nouveau
-                let mut save_block = |block_type: &mut &str,
-                                      maildir: &mut TempMaildirStore,
-                                      imap_store: &mut String,
-                                      imap_acc: &mut String,
-                                      channel: &mut TempChannel,
-                                      raw_maildirs: &mut Vec<TempMaildirStore>,
-                                      raw_imap_stores: &mut HashMap<String, String>,
-                                      raw_channels: &mut Vec<TempChannel>| {
-                    match *block_type {
-                        "MaildirStore" => {
-                            if !maildir.name.is_empty() {
-                                raw_maildirs.push(std::mem::take(maildir));
-                            }
-                        }
-                        "IMAPStore" => {
-                            if !imap_store.is_empty() && !imap_acc.is_empty() {
-                                raw_imap_stores.insert(imap_store.clone(), imap_acc.clone());
-                                *imap_store = String::new();
-                                *imap_acc = String::new();
-                            }
-                        }
-                        "Channel" => {
-                            if !channel.near.is_empty() && !channel.far.is_empty() {
-                                raw_channels.push(std::mem::take(channel));
-                            }
-                        }
-                        _ => {}
-                    }
-                    *block_type = "";
-                };
-
-                // PASSE 1 : Collecte de tous les blocs dans le fichier
-                for line in content.lines() {
-                    let line = line.trim();
-                    if line.is_empty() || line.starts_with('#') {
-                        continue;
-                    }
-
-                    let parts: Vec<&str> = line.split_whitespace().collect();
-                    if parts.len() < 2 { continue; }
-
-                    let key = parts[0];
-                    let val = Self::clean_val(parts[1]);
-
-                    match key {
-                        "MaildirStore" => {
-                            save_block(&mut current_block_type, &mut current_maildir, &mut current_imap_store_name, &mut current_imap_account_name, &mut current_channel, &mut raw_maildirs, &mut raw_imap_stores, &mut raw_channels);
-                            current_block_type = "MaildirStore";
-                            current_maildir.name = val;
-                        }
-                        "IMAPStore" => {
-                            save_block(&mut current_block_type, &mut current_maildir, &mut current_imap_store_name, &mut current_imap_account_name, &mut current_channel, &mut raw_maildirs, &mut raw_imap_stores, &mut raw_channels);
-                            current_block_type = "IMAPStore";
-                            current_imap_store_name = val;
-                        }
-                        "Channel" => {
-                            save_block(&mut current_block_type, &mut current_maildir, &mut current_imap_store_name, &mut current_imap_account_name, &mut current_channel, &mut raw_maildirs, &mut raw_imap_stores, &mut raw_channels);
-                            current_block_type = "Channel";
-                        }
-                        "Path" if current_block_type == "MaildirStore" => {
-                            current_maildir.path = val;
-                        }
-                        "Inbox" if current_block_type == "MaildirStore" => {
-                            current_maildir.inbox = val;
-                        }
-                        "Account" if current_block_type == "IMAPStore" => {
-                            current_imap_account_name = val;
-                        }
-                        // Gère l'ancienne syntaxe (Master/Slave) et la nouvelle (Far/Near)
-                        "Far" | "Master" if current_block_type == "Channel" => {
-                            current_channel.far = val;
-                        }
-                        "Near" | "Slave" if current_block_type == "Channel" => {
-                            current_channel.near = val;
-                        }
-                        _ => {}
-                    }
-                }
-                // Sauvegarde le tout dernier bloc du fichier
-                save_block(&mut current_block_type, &mut current_maildir, &mut current_imap_store_name, &mut current_imap_account_name, &mut current_channel, &mut raw_maildirs, &mut raw_imap_stores, &mut raw_channels);
-            }
-        }
-
-        // PASSE 2 : Résolution des liaisons (Near -> Channel -> Far -> IMAPStore -> Account)
-        let mut result = Vec::new();
-        for maildir in raw_maildirs {
-            let mut found_account_name: Option<String> = None;
-
-            // 1. Cherche le Channel qui pointe vers ce MaildirStore comme 'Near' ou 'Slave'
-            if let Some(channel) = raw_channels.iter().find(|ch| ch.near == maildir.name) {
-                // 2. Cherche le IMAPStore correspondant à la partie 'Far' ou 'Master' de ce Channel
-                if let Some(account_name) = raw_imap_stores.get(&channel.far) {
-                    found_account_name = Some(account_name.clone());
-                }
-            }
-
-            result.push(MaildirStoreConfig {
-                name: maildir.name,
-                path: maildir.path,
-                inbox: maildir.inbox,
-                accountname: found_account_name,
-            });
-        }
-
-        result
-    }
-
 
     /// Parse le fichier .notmuch-config pour extraire le path de la database
     fn parse_notmuch_config(file_path: Option<PathBuf>) -> Option<String> {
@@ -379,7 +219,7 @@ fn resolve_config_path(custom_path: &Option<String>, default_filename: &str) -> 
                             current_id = parts[1].to_string();
                         }
                     } 
-                    // Cherche l'adresse email d'expédition "from barais@irisa.fr"
+                    // Cherche l'adresse email d'expédition "from user@example.org"
                     else if line.starts_with("from ") {
                         let parts: Vec<&str> = line.split_whitespace().collect();
                         if parts.len() >= 2 {
@@ -447,60 +287,40 @@ fn resolve_config_path(custom_path: &Option<String>, default_filename: &str) -> 
         (accounts, default_account)
     }
 
-/*    pub fn load() -> Result<AppConfig, Box<dyn Error>> {
-        let config_path = PathBuf::from("config.json");
-        
-        // 1. Charger la config JSON de base (ou prendre celle par défaut)
-        let mut config = if config_path.exists() {
-            let content = fs::read_to_string(&config_path)
-                .map_err(|e| format!("Failed to read config file: {}", e))?;
-            serde_json::from_str(&content)?
-        } else {
-            AppConfig::default()
+    /// `~/.config/notmuchtauri/config.json` on Linux (platform config dir elsewhere).
+    pub fn config_file_path() -> Result<PathBuf, Box<dyn Error>> {
+        dirs::config_dir()
+            .map(|d| d.join(APP_DIR).join(CONFIG_FILE))
+            .ok_or_else(|| "No user configuration directory available".into())
+    }
+
+    /// Reads `path`; if absent, migrates the legacy `config.json` from the working
+    /// directory (copied, never deleted); otherwise returns the defaults.
+    fn read_or_migrate(path: &Path, legacy: &Path) -> Result<AppConfig, Box<dyn Error>> {
+        let read = |p: &Path| -> Result<AppConfig, Box<dyn Error>> {
+            let content = fs::read_to_string(p)
+                .map_err(|e| format!("Failed to read config file {}: {}", p.display(), e))?;
+            Ok(serde_json::from_str(&content)?)
         };
-
-        // 2. Extraire les comptes directement depuis ~/.msmtprc
-        let (msmtp_accounts, default_id) = Self::parse_msmtprc();
-        let mut existing_accounts = config.accounts.unwrap_or_default();
-
-        // 3. Fusionner les comptes MSMPT avec ceux du JSON (pour garder les labels customs)
-        for msmtp_acc in msmtp_accounts {
-            let is_this_default = default_id.as_ref() == Some(&msmtp_acc.id);
-
-            // Si le compte existe déjà dans le JSON, on met juste à jour l'email et l'état par défaut
-            if let Some(existing) = existing_accounts.iter_mut().find(|a| a.id == msmtp_acc.id) {
-                existing.email = msmtp_acc.email;
-                existing.is_default = Some(is_this_default);
-            } else {
-                // Sinon, c'est un nouveau compte trouvé dans msmtp, on l'ajoute
-                let mut new_acc = msmtp_acc.clone();
-                new_acc.is_default = Some(is_this_default);
-                existing_accounts.push(new_acc);
-            }
+        if path.exists() {
+            return read(path);
         }
-
-        // Si aucun compte n'est défini comme par défaut explicitement dans msmtprc,
-        // on assigne le premier par précaution pour le frontend.
-        if !existing_accounts.is_empty() && !existing_accounts.iter().any(|a| a.is_default == Some(true)) {
-            existing_accounts[0].is_default = Some(true);
+        if legacy.exists() {
+            let config = read(legacy)?;
+            write_private(path, &serde_json::to_string_pretty(&config)?)?;
+            eprintln!(
+                "[CONFIG] Migrated {} to {}. The old file can be deleted.",
+                legacy.display(),
+                path.display()
+            );
+            return Ok(config);
         }
-
-        config.accounts = Some(existing_accounts);
-
-        Ok(config)
-    } */
+        Ok(AppConfig::default())
+    }
 
     pub fn load() -> Result<AppConfig, Box<dyn Error>> {
-        let config_path = PathBuf::from("config.json");
-        
         // 1. Charger la config JSON de base
-        let mut config = if config_path.exists() {
-            let content = fs::read_to_string(&config_path)
-                .map_err(|e| format!("Failed to read config file: {}", e))?;
-            serde_json::from_str(&content)?
-        } else {
-            AppConfig::default()
-        };
+        let mut config = Self::read_or_migrate(&Self::config_file_path()?, Path::new(CONFIG_FILE))?;
 
         // 2. Résoudre les chemins des fichiers rc
         let mbsync_path = Self::resolve_config_path(&config.mbsyncrc_path, ".mbsyncrc");
@@ -512,7 +332,7 @@ fn resolve_config_path(custom_path: &Option<String>, default_filename: &str) -> 
             config.root_mail_dir = Some(db_path);
         }
         // 3. Charger les MaildirStore depuis .mbsyncrc
-        let stores = Self::parse_mbsyncrc(mbsync_path);
+        let stores = mbsync_config::load(mbsync_path.as_deref()).maildir_stores;
         config.maildir_stores = Some(stores);
 
         // 4. Charger et fusionner les comptes depuis .msmtprc
@@ -541,9 +361,96 @@ fn resolve_config_path(custom_path: &Option<String>, default_filename: &str) -> 
         Ok(config)
     }
 
+    /// Changes the stored file only (not what `load` derives from the rc files),
+    /// one change at a time.
+    pub fn update(change: impl FnOnce(&mut AppConfig)) -> Result<AppConfig, Box<dyn Error>> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let path = Self::config_file_path()?;
+        let mut config = Self::read_or_migrate(&path, Path::new(CONFIG_FILE))?;
+        change(&mut config);
+        Self::save(&config)?;
+        Ok(config)
+    }
+
     pub fn save(config: &AppConfig) -> Result<(), Box<dyn Error>> {
         let content = serde_json::to_string_pretty(config)?;
-        fs::write("config.json", content)?;
-        Ok(())
+        write_private(&Self::config_file_path()?, &content)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("notmuchtauri-test-{}-{}", name, std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn defaults_when_no_file() {
+        let d = temp_dir("defaults");
+        let cfg = ConfigManager::read_or_migrate(&d.join("cfg/config.json"), &d.join("legacy.json")).unwrap();
+        assert_eq!(cfg.calendaremail, None);
+        assert!(!d.join("cfg/config.json").exists());
+    }
+
+    #[test]
+    fn migrates_legacy_without_deleting_it() {
+        let d = temp_dir("migrate");
+        let legacy = d.join("legacy.json");
+        fs::write(&legacy, r#"{"rmtmmail":"x@example.org"}"#).unwrap();
+        let target = d.join("cfg/config.json");
+        let cfg = ConfigManager::read_or_migrate(&target, &legacy).unwrap();
+        assert_eq!(cfg.rmtmmail.as_deref(), Some("x@example.org"));
+        assert!(target.exists() && legacy.exists());
+        // New location wins once it exists.
+        fs::write(&legacy, r#"{"rmtmmail":"old@example.org"}"#).unwrap();
+        let cfg = ConfigManager::read_or_migrate(&target, &legacy).unwrap();
+        assert_eq!(cfg.rmtmmail.as_deref(), Some("x@example.org"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn written_file_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = temp_dir("perms");
+        let p = d.join("sub/config.json");
+        write_private(&p, "{}").unwrap();
+        assert_eq!(fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(!p.with_extension("json.tmp").exists());
+    }
+
+    #[test]
+    fn save_then_load_round_trip_in_isolated_home() {
+        let _env = crate::test_support::isolated_home("config-roundtrip");
+        let cfg = AppConfig {
+            rmtmmail: Some("tasks@example.org".into()),
+            calendaremail: Some("cal@example.org".into()),
+            accounts: Some(vec![AccountConfig {
+                id: "work".into(),
+                label: "Work".into(),
+                email: "me@example.org".into(),
+                sent_folder: Some("Sent".into()),
+                is_default: None,
+            }]),
+            ..Default::default()
+        };
+        ConfigManager::save(&cfg).unwrap();
+
+        let path = ConfigManager::config_file_path().unwrap();
+        assert!(path.ends_with("notmuchtauri/config.json"), "{}", path.display());
+        assert!(path.starts_with(std::env::var("XDG_CONFIG_HOME").unwrap()));
+
+        let loaded = ConfigManager::load().unwrap();
+        assert_eq!(loaded.rmtmmail.as_deref(), Some("tasks@example.org"));
+        assert_eq!(loaded.calendaremail.as_deref(), Some("cal@example.org"));
+        let accounts = loaded.accounts.unwrap();
+        assert_eq!(accounts.len(), 1);
+        // The only account becomes the default one.
+        assert_eq!(accounts[0].is_default, Some(true));
     }
 }

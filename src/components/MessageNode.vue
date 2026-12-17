@@ -1,5 +1,5 @@
 <template>
-  <div class="relative w-full">
+  <div class="relative w-full" :data-message-id="message.id">
 
     <!-- Ligne verticale pour montrer la hiérarchie visuelle (visible à partir du niveau 1) -->
     <div v-if="depth > 0" class="absolute left-[-16px] top-6 bottom-0 w-0.5 bg-gray-200"></div>
@@ -21,13 +21,6 @@
 
           <div class="flex flex-col truncate">
             <!-- Ligne 1 : Nom + Badges -->
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="font-semibold text-gray-800 text-sm truncate">
-                {{ extractName(message.from) }}
-              </span>
-
-              <!-- Badges dynamiques des tags Notmuch -->
-              <!-- Ligne 1 : Nom + Badges -->
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="font-semibold text-gray-800 text-sm truncate">
                   {{ extractName(message.from) }}
@@ -104,8 +97,6 @@
                 </div>
               </div>
 
-            </div>
-
             <!-- Ligne 2 : Aperçu du texte -->
             <span v-if="!isExpanded" class="text-xs text-gray-500 truncate mt-0.5">
               {{ snippet }}
@@ -123,12 +114,6 @@
       </div>
       <!-- Corps du message (Affiché si isExpanded est true) -->
       <div v-show="isExpanded" class="p-4 bg-white">
-        <!-- En-têtes secondaires -->
-        <!--     <div class="mb-4 text-sm text-gray-600 space-y-1 bg-gray-50 p-3 rounded">
-          <div><span class="font-semibold text-gray-700">De :</span> {{ message.from }}</div>
-          <div><span class="font-semibold text-gray-700">À :</span> {{ message.to }}</div>
-          <div v-if="message.cc"><span class="font-semibold text-gray-700">Cc :</span> {{ message.cc }}</div>
-        </div>-->
         <div class="mb-4 bg-gray-50 dark:bg-zinc-800/50 p-4 rounded-lg border border-gray-200 dark:border-zinc-800">
           <!-- Header with Actions -->
           <div class="flex justify-between items-start mb-4">
@@ -185,6 +170,15 @@
                 Éditer comme nouveau 
               </button>
 
+              <!-- Traduire avec l'IA (si un modèle est configuré) -->
+              <button v-if="hasLlm" @click="toggleTranslation" :disabled="translating" data-translate
+                class="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-violet-700 bg-violet-50 hover:bg-violet-100 dark:bg-violet-900/30 dark:text-violet-300 rounded-md transition-colors border border-violet-200 dark:border-violet-800 disabled:opacity-60">
+                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" />
+                </svg>
+                {{ translating ? 'Traduction…' : translation ? "Masquer la traduction" : 'Traduire' }}
+              </button>
+
               <!-- Transformer en tâche (Icône Check-list) -->
               <button v-if="config().rmtmmail && config().rmtmmail !==''" @click="convertToTask(message)"
                 class="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-gray-600 bg-white hover:bg-gray-100 dark:text-zinc-400 dark:bg-zinc-800 dark:hover:bg-zinc-700 rounded-md transition-colors border border-gray-300 dark:border-zinc-700">
@@ -207,44 +201,85 @@
         </div>
 
         <!-- Contenu (HTML prioritaire, sinon Texte) -->
-        <!--<div v-if="message.htmlBody" class="email-body prose max-w-none text-sm" v-html="message.htmlBody"></div>-->
+        <InvitationCard v-if="message.invitation" :invitation="message.invitation" :message-id="message.id"
+          :tags="message.tags" @answered="onInvitationAnswered" />
         <div v-if="processedHtml" class="email-body prose max-w-none text-sm" v-html="processedHtml"></div>
 
         <pre v-else-if="message.textBody"
           class="whitespace-pre-wrap font-sans text-sm text-gray-800">{{ message.textBody }}</pre>
         <div v-else class="italic text-gray-400 text-sm">Ce message est vide.</div>
 
+        <!-- Traduction, sous l'original -->
+        <div v-if="translating || translation || translationError" data-translation
+          class="mt-4 p-3 rounded-lg border border-violet-200 bg-violet-50/50 dark:bg-zinc-900 text-sm">
+          <div class="flex items-center justify-between mb-2 text-xs text-violet-700 dark:text-violet-300">
+            <span class="font-semibold uppercase tracking-wider">
+              Traduction<template v-if="translation"> ({{ translation.language }})</template>
+            </span>
+            <span v-if="translating && progress.total > 1">{{ progress.done }} / {{ progress.total }} morceaux</span>
+            <button v-else-if="translation" type="button" class="hover:underline" @click="hideTranslation">Revenir à l'original</button>
+          </div>
+          <p v-if="translationError" class="text-red-600">
+            {{ translationError }}
+            <button type="button" class="ml-2 underline" @click="translate">Réessayer</button>
+          </p>
+          <p v-else-if="translating" class="text-gray-500 italic">Traduction en cours…</p>
+          <template v-else-if="translation">
+            <pre class="whitespace-pre-wrap font-sans text-gray-800 dark:text-zinc-200">{{ translation.text }}</pre>
+            <p v-if="translation.truncated" class="mt-2 text-xs text-amber-700">Message très long : seul le début a été traduit.</p>
+          </template>
+        </div>
+
         <!-- Pièces jointes (si présentes) -->
         <!-- Pièces jointes (si présentes) -->
+        <PdfViewerModal v-if="pdfPreview" :message-id="message.id" :part-id="pdfPreview.partId"
+          :filename="pdfPreview.filename" @close="pdfPreview = null"
+          @open-external="openAttachment(pdfPreview); pdfPreview = null"
+          @save="downloadAttachment(pdfPreview); pdfPreview = null" />
         <div v-if="message.attachments.length > 0" class="mt-6 pt-4 border-t border-gray-100">
           <p class="text-xs font-semibold text-gray-500 mb-2 uppercase tracking-wider">Pièces jointes</p>
 
           <div class="flex flex-wrap gap-2">
-            <div v-for="att in message.attachments" :key="att.partId" @click="downloadAttachment(att)"
-              class="group flex items-center space-x-2 px-3 py-2 rounded text-sm cursor-pointer transition-colors"
-              :class="downloadingParts.has(att.partId) ? 'bg-blue-50 text-blue-600' : 'bg-gray-100 hover:bg-gray-200 text-gray-700'"
-              title="Cliquer pour télécharger">
-              <!-- Icône de chargement (Spinner) -->
-              <svg v-if="downloadingParts.has(att.partId)" class="animate-spin w-4 h-4 text-blue-600"
-                xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                <path class="opacity-75" fill="currentColor"
-                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
-                </path>
-              </svg>
-
-              <!-- Icône Trombone ou Téléchargement (Par défaut) -->
-              <svg v-else class="w-4 h-4 text-gray-500 group-hover:text-blue-500 transition-colors" fill="none"
-                stroke="currentColor" viewBox="0 0 24 24">
-                <!-- Forme de téléchargement -->
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                  d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-              </svg>
-
-              <span class="truncate max-w-xs font-medium">{{ att.filename }}</span>
+            <div v-for="att in message.attachments" :key="att.partId" class="flex flex-col">
+              <div class="group flex items-center rounded text-sm transition-colors"
+                :class="downloadingParts.has(att.partId) ? 'bg-blue-50 text-blue-600' : 'bg-gray-100 hover:bg-gray-200 text-gray-700'">
+                <!-- Clic principal : ouvrir avec l'application par défaut -->
+                <button type="button" @click="onAttachmentClick(att)" :disabled="downloadingParts.has(att.partId)"
+                  class="flex items-center space-x-2 pl-3 pr-2 py-2 cursor-pointer"
+                  :title="isPdf(att) ? 'Aperçu du PDF' : 'Ouvrir avec l\'application par défaut'">
+                  <svg v-if="downloadingParts.has(att.partId)" class="animate-spin w-4 h-4 text-blue-600"
+                    xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor"
+                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
+                    </path>
+                  </svg>
+                  <!-- Trombone -->
+                  <svg v-else class="w-4 h-4 text-gray-500 group-hover:text-blue-500 transition-colors" fill="none"
+                    stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                  </svg>
+                  <span class="truncate max-w-xs font-medium">{{ att.filename }}</span>
+                </button>
+                <!-- Action secondaire : enregistrer sous -->
+                <button type="button" @click="downloadAttachment(att)" :disabled="downloadingParts.has(att.partId)"
+                  class="px-2 py-2 border-l border-gray-200 text-gray-400 hover:text-blue-600 cursor-pointer"
+                  title="Enregistrer sous…">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                  </svg>
+                </button>
+              </div>
+              <p v-if="attachmentErrors.get(att.partId)" class="mt-1 max-w-xs text-xs text-red-600">
+                {{ attachmentErrors.get(att.partId) }}
+              </p>
             </div>
           </div>
         </div>
+        <QuickReplies v-if="showQuickReplies" :message="message"
+          @pick="(text: string) => replyFunction(message, message.subject, 'reply', text)" />
       </div>
     </div>
 
@@ -259,6 +294,7 @@
   <Teleport to="body">
     <!-- Uniquement visible si isTagModalOpen est true -->
     <div v-if="isTagModalOpen"
+      role="dialog" aria-modal="true"
       class="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-gray-900 bg-opacity-40 backdrop-blur-sm transition-opacity"
       @click="closeTagModal">
       <!-- @click.stop empêche le clic sur la modale de fermer la modale (qui est géré par l'overlay bg-gray-900 au-dessus) -->
@@ -304,12 +340,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, PropType, onMounted, watch, nextTick, inject } from 'vue'
+import { ref, computed, PropType, onMounted, onUnmounted, watch, nextTick, inject, type Ref } from 'vue'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type { AttachmentDto, MessageDto,AppConfig } from '../types' // Ajustez le chemin
 import { invoke } from '@tauri-apps/api/core'
 import { save } from '@tauri-apps/plugin-dialog' // ou '@tauri-apps/api/dialog' (v1)
+import { defaultSavePath } from '../utils/dialogDir'
 import RtmTaskModal from './RtmTaskModal.vue'
 import IcsEventModal from './IcsEventModal.vue'
+import PdfViewerModal from './PdfViewerModal.vue'
+import InvitationCard from './InvitationCard.vue'
+import QuickReplies from './QuickReplies.vue'
 
 const props = defineProps({
   message: {
@@ -329,7 +370,8 @@ const props = defineProps({
 
 
 const replyFunction: (message: MessageDto, subject: string,
-  replyMode: 'reply' | 'reply-all' | 'forward' | 'new' | 'editasnew' | 'none'
+  replyMode: 'reply' | 'reply-all' | 'forward' | 'new' | 'editasnew' | 'none',
+  initialText?: string
 ) => void = inject(/* key */ 'replyFunction')!
 
 const config:  ()=>AppConfig = inject(/* key */ 'appConfig')!
@@ -346,27 +388,118 @@ const editAsNew = (message: MessageDto) => {
 }
 
 // État local pour le toggle
-const isExpanded = ref(props.initiallyExpanded || props.message.tags.includes('unread'))
+// Déplié par défaut : le message le plus récent du fil et les non lus.
+const latestMessageId = inject<Ref<string | null>>('latestMessageId', ref(null))
+const isExpanded = ref(
+  props.initiallyExpanded
+  || props.message.id === latestMessageId.value
+  || props.message.tags.includes('unread')
+)
+
+// Garde les tags affichés en phase avec la réponse envoyée.
+const onInvitationAnswered = (partstat: 'ACCEPTED' | 'TENTATIVE' | 'DECLINED') => {
+  const tag = `invitation-${partstat.toLowerCase()}`
+  props.message.tags = [...props.message.tags.filter(t => !t.startsWith('invitation-')), tag]
+}
+
+// Réponses rapides IA : sous le dernier message du fil, si un modèle est configuré.
+const showQuickReplies = computed(() => {
+  const llm = config()?.llm
+  return props.message.id === latestMessageId.value && !!llm?.api_url && !!llm?.model
+})
 
 const toggle = () => {
   isExpanded.value = !isExpanded.value
 }
+
+// --- Traduction (IA, à la demande) ---
+const hasLlm = computed(() => !!config()?.llm?.api_url && !!config()?.llm?.model)
+const translation = ref<{ text: string; language: string; truncated: boolean } | null>(null)
+const translating = ref(false)
+const translationError = ref('')
+const progress = ref({ done: 0, total: 0 })
+let unlistenProgress: UnlistenFn | null = null
+
+const hideTranslation = () => {
+  translation.value = null
+  translationError.value = ''
+}
+
+const translate = async () => {
+  const body = props.message.htmlBody || props.message.textBody || ''
+  translating.value = true
+  translationError.value = ''
+  progress.value = { done: 0, total: 0 }
+  unlistenProgress ??= await listen<{ messageId: string; done: number; total: number }>('translation-progress', e => {
+    if (e.payload.messageId === props.message.id) progress.value = { done: e.payload.done, total: e.payload.total }
+  })
+  try {
+    translation.value = await invoke('translate_message', {
+      messageId: props.message.id,
+      body,
+      isHtml: !!props.message.htmlBody,
+    })
+  } catch (e) {
+    translationError.value = `Traduction impossible : ${e}`
+  } finally {
+    translating.value = false
+  }
+}
+
+const toggleTranslation = () => (translation.value ? hideTranslation() : translate())
+onUnmounted(() => unlistenProgress?.())
 
 // --- NOUVEAU : HTML asynchrone ---
 // On crée une ref qui contient le HTML de base, et qu'on va modifier
 const processedHtml = ref(props.message.htmlBody || '')
 
 const downloadingParts = ref<Set<number>>(new Set())
+const attachmentErrors = ref<Map<number, string>>(new Map())
+
+// Ouvre la pièce jointe avec l'application par défaut de l'OS.
+// Le backend refuse les types exécutables : l'erreur est affichée sous la pièce jointe.
+const pdfPreview = ref<AttachmentDto | null>(null)
+
+const isPdf = (att: AttachmentDto) =>
+  att.contentType === 'application/pdf' || att.filename.toLowerCase().endsWith('.pdf')
+
+// Clic sur une pièce jointe : aperçu intégré pour les PDF, application de l'OS sinon.
+const onAttachmentClick = (att: AttachmentDto) => {
+  if (isPdf(att)) {
+    attachmentErrors.value.delete(att.partId)
+    pdfPreview.value = att
+  } else {
+    openAttachment(att)
+  }
+}
+
+const openAttachment = async (att: AttachmentDto) => {
+  if (downloadingParts.value.has(att.partId)) return
+  attachmentErrors.value.delete(att.partId)
+  downloadingParts.value.add(att.partId)
+  try {
+    await invoke('open_message_part', {
+      messageId: props.message.id,
+      partId: att.partId,
+      filename: att.filename
+    })
+  } catch (error) {
+    attachmentErrors.value.set(att.partId, String(error))
+  } finally {
+    downloadingParts.value.delete(att.partId)
+  }
+}
 
 
 
 const downloadAttachment = async (att: AttachmentDto) => {
   if (downloadingParts.value.has(att.partId)) return // Évite les doubles clics
+  attachmentErrors.value.delete(att.partId)
 
   try {
     // 1. Ouvrir la boîte de dialogue de sauvegarde native
     const filePath = await save({
-      defaultPath: att.filename,
+      defaultPath: await defaultSavePath(att.filename),
       title: 'Enregistrer la pièce jointe'
     })
 
@@ -383,11 +516,9 @@ const downloadAttachment = async (att: AttachmentDto) => {
       outputPath: filePath
     })
 
-    // Optionnel: Ajouter une notification de succès ici
-    console.log('Fichier enregistré avec succès sous:', filePath)
-
   } catch (error) {
     console.error('Erreur lors du téléchargement :', error)
+    attachmentErrors.value.set(att.partId, String(error))
     // Optionnel: Afficher une notification d'erreur à l'utilisateur
   } finally {
     // 4. Fin du téléchargement (UI)
@@ -660,8 +791,6 @@ const convertToTask = (message: MessageDto) => {
 
 const onTaskCreated = () => {
   
-  console.log("Tâche RTM créée avec succès !")
-  // Optionnel : afficher une notification toast ici
 }
 
 const isEventModalOpen = ref(false)
