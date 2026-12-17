@@ -145,6 +145,12 @@ pub struct Message {
     pub tags: Vec<String>,
     pub is_read: bool,
     pub has_attachments: bool,
+    /// Messages in the thread and date of the latest one: together they tell
+    /// when the thread changed (used to refresh its preview).
+    #[serde(default)]
+    pub total: i64,
+    #[serde(default)]
+    pub timestamp: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -883,6 +889,8 @@ mod tests {
             tags: vec![],
             is_read: true,
             has_attachments: false,
+            total: 1,
+            timestamp: 0,
         };
         let html = prepare_reply_body(&original);
         for expected in ["<b>De: </b> Alice", "<b>À: </b> Bob", "<b>Objet: </b>Rapport<", "<p>Contenu</p>"] {
