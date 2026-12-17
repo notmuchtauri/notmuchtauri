@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { FolderNode } from '../types';
+import { density } from '../composables/useUiPrefs';
 
 const props = defineProps<{
   node: FolderNode;
@@ -61,8 +62,15 @@ const onSelect = () => {
     <!-- Ligne principale du dossier -->
     <div 
       @click="onSelect"
-      class="flex items-center py-1.5 pr-2 pl-1 mx-1 rounded-md cursor-pointer transition-colors group select-none text-sm"
-      :class="isSelected ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 font-medium' : 'text-gray-700 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800'"
+      role="treeitem" tabindex="0"
+      :aria-selected="isSelected"
+      :aria-expanded="hasChildren ? isExpanded : undefined"
+      @keydown.enter.prevent="onSelect"
+      @keydown.space.prevent="onSelect"
+      @keydown.right.prevent="hasChildren && !isExpanded && toggleExpand()"
+      @keydown.left.prevent="hasChildren && isExpanded && toggleExpand()"
+      class="flex items-center pr-2 pl-1 mx-1 rounded-md cursor-pointer transition-colors group select-none text-sm"
+      :class="[density === 'compact' ? 'py-0.5' : 'py-1.5', isSelected ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 font-medium' : 'text-gray-700 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800']"
     >
       <!-- Bouton Chevron (Clic = Expand/Collapse uniquement) -->
       <!-- Le @click.stop évite de sélectionner le dossier quand on veut juste l'ouvrir -->

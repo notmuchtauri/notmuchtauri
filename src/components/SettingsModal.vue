@@ -75,6 +75,14 @@
                   Notifications de bureau pour les nouveaux messages
                   <span class="text-xs text-gray-500 dark:text-zinc-400">(boîte de réception, hors listes de diffusion et fils en sourdine)</span>
                 </label>
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1" for="setting-density">Densité de la liste</label>
+                  <select id="setting-density" v-model="density" class="form-input" data-setting-density>
+                    <option value="comfortable">Confortable</option>
+                    <option value="compact">Compacte : une ligne par fil</option>
+                  </select>
+                  <p class="mt-1 text-xs text-gray-600 dark:text-zinc-400">Appliquée tout de suite, propre à cet ordinateur.</p>
+                </div>
                 <div class="md:col-span-2">
                   <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1" for="setting-html-dark">Mails HTML en thème sombre</label>
                   <select id="setting-html-dark" v-model="htmlDarkMode" class="form-input" data-setting-html-dark>
@@ -240,6 +248,7 @@ import { ref, PropType } from 'vue';
 import { invoke } from '@tauri-apps/api/core'; // Ou '@tauri-apps/api/tauri' selon la v1 ou v2
 import type { AppConfig, HtmlDarkPref } from '../types';
 import TagRulesEditor from './TagRulesEditor.vue';
+import { density } from '../composables/useUiPrefs';
 import { isBlank, toDraft, toRule, type RuleDraft } from '../utils/tagRules';
 
 
