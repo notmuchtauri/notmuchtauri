@@ -1,5 +1,5 @@
-//! One-line previews of threads for the message list: the start of the latest
-//! message, without quoted text or signature. Cached per thread and version
+//! Previews of threads, shown when a row of the message list is hovered: the
+//! start of the latest message, without quoted text or signature. Cached per thread and version
 //! (message count and date), so revisiting a folder does not run notmuch again.
 
 use std::collections::HashMap;
@@ -9,9 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{llm, notmuch};
 
-/// Longest preview sent to the list.
-const MAX_CHARS: usize = 160;
-/// Threads per call: the list asks for the rows it shows.
+/// Longest preview shown in the hover tooltip.
+const MAX_CHARS: usize = 320;
+/// Threads per call.
 const MAX_THREADS: usize = 60;
 /// notmuch processes run at once.
 const WORKERS: usize = 6;
