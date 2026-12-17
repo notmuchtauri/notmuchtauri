@@ -9,14 +9,14 @@
         {{ loading ? '…' : 'Traduire' }}
       </button>
     </div>
-    <p v-if="error" class="mt-2 text-xs text-red-600">{{ error }}</p>
+    <p v-if="error" class="mt-2 text-xs text-red-600 dark:text-red-400">{{ error }}</p>
 
-    <div v-if="result" class="mt-2 p-2 rounded-md border border-violet-200 bg-violet-50/60 dark:bg-zinc-900" data-natural-result>
-      <label class="block text-xs text-gray-500 mb-1">Requête notmuch (modifiable)</label>
+    <div v-if="result" class="mt-2 p-2 rounded-md border border-violet-200 bg-violet-50/60 dark:bg-zinc-900 dark:border-violet-800" data-natural-result>
+      <label class="block text-xs text-gray-500 mb-1 dark:text-zinc-400">Requête notmuch (modifiable)</label>
       <textarea v-model="query" @keydown.enter.prevent="run" data-natural-query rows="3"
         class="w-full px-2 py-1 font-mono text-xs border rounded resize-y bg-white dark:bg-zinc-950 border-gray-300 dark:border-zinc-700"></textarea>
       <p v-if="result.explanation" class="mt-1 text-xs text-gray-600 dark:text-zinc-400">{{ result.explanation }}</p>
-      <p class="mt-1 text-xs" :class="result.error ? 'text-red-600' : 'text-gray-500'">
+      <p class="mt-1 text-xs" :class="result.error ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-zinc-400'">
         <template v-if="query !== result.query">Requête modifiée.</template>
         <template v-else-if="result.error">notmuch refuse cette requête : {{ result.error }}</template>
         <template v-else-if="result.count !== null">{{ result.count }} message{{ result.count > 1 ? 's' : '' }}</template>
@@ -24,7 +24,7 @@
       <div class="mt-2 flex gap-2">
         <button type="button" @click="run" :disabled="!query.trim()" data-natural-run
           class="px-3 py-1 text-xs bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-60">Rechercher</button>
-        <button type="button" @click="result = null" class="px-3 py-1 text-xs border border-gray-300 rounded">Fermer</button>
+        <button type="button" @click="result = null" class="px-3 py-1 text-xs border border-gray-300 rounded dark:border-zinc-700">Fermer</button>
       </div>
     </div>
   </div>

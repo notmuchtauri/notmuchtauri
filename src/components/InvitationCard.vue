@@ -12,10 +12,10 @@
         <div v-if="invitation.organizer" class="text-gray-600 dark:text-zinc-400">
           Organisé par {{ personLabel(invitation.organizer) }}
         </div>
-        <div v-if="isRequest && invitation.attendees.length" class="text-gray-500 dark:text-zinc-500 text-xs">
+        <div v-if="isRequest && invitation.attendees.length" class="text-gray-500 dark:text-zinc-400 text-xs">
           {{ invitation.attendees.length }} participant{{ invitation.attendees.length > 1 ? 's' : '' }}
         </div>
-        <div v-if="isRequest && invitation.recurring" class="text-gray-500 text-xs">
+        <div v-if="isRequest && invitation.recurring" class="text-gray-500 text-xs dark:text-zinc-400">
           Événement récurrent : la réponse vaut pour toute la série.
         </div>
       </div>
@@ -29,8 +29,8 @@
         @click="reply(choice.value)">
         {{ choice.label }}
       </button>
-      <span v-if="sending" class="text-xs text-gray-500">Envoi de la réponse…</span>
-      <span v-else-if="notice" class="text-xs" :class="notice.error ? 'text-red-600' : 'text-gray-600 dark:text-zinc-400'">
+      <span v-if="sending" class="text-xs text-gray-500 dark:text-zinc-400">Envoi de la réponse…</span>
+      <span v-else-if="notice" class="text-xs" :class="notice.error ? 'text-red-600 dark:text-red-400' : 'text-gray-600 dark:text-zinc-400'">
         {{ notice.text }}
       </span>
     </div>

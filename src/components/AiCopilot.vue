@@ -1,7 +1,7 @@
 <template>
   <div 
     data-copilot
-    class="transition-all duration-300 ease-in-out flex border border-gray-300 rounded-md bg-gray-50 flex-shrink-0 overflow-hidden relative"
+    class="transition-all duration-300 ease-in-out flex border border-gray-300 rounded-md bg-gray-50 flex-shrink-0 overflow-hidden relative dark:border-zinc-700 dark:bg-zinc-800/50"
     :class="rootClasses"
   >
     <!-- VUE COLLAPSÉE (Fermée) -->
@@ -12,19 +12,19 @@
       title="Ouvrir l'assistant IA"
     >
       <div v-if="layout === 'vertical'" class="flex flex-col items-center py-4">
-        <svg class="w-5 h-5 text-purple-600 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg class="w-5 h-5 text-purple-600 mb-4 dark:text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
         </svg>
-        <span style="writing-mode: vertical-rl" class="text-xs text-gray-500 font-bold tracking-widest uppercase rotate-180">
+        <span style="writing-mode: vertical-rl" class="text-xs text-gray-500 font-bold tracking-widest uppercase rotate-180 dark:text-zinc-400">
           Assistant IA
         </span>
       </div>
 
       <div v-else class="flex flex-row items-center px-4 space-x-2">
-        <svg class="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg class="w-5 h-5 text-purple-600 dark:text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
         </svg>
-        <span class="text-xs text-gray-500 font-bold tracking-widest uppercase">
+        <span class="text-xs text-gray-500 font-bold tracking-widest uppercase dark:text-zinc-400">
           Assistant IA
         </span>
       </div>
@@ -33,21 +33,21 @@
     <!-- VUE EXPANDÉE (Ouverte) -->
     <div v-else class="flex-1 flex flex-col h-full w-full overflow-hidden">
       <!-- Header de l'IA -->
-      <div class="flex justify-between items-center p-3 border-b border-gray-200 bg-white flex-shrink-0">
-        <div class="flex items-center space-x-2 text-purple-600 font-medium text-sm">
+      <div class="flex justify-between items-center p-3 border-b border-gray-200 bg-white flex-shrink-0 dark:border-zinc-800 dark:bg-zinc-900">
+        <div class="flex items-center space-x-2 text-purple-600 font-medium text-sm dark:text-purple-400">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
           </svg>
           <span>Copilote IA</span>
         </div>
-        <button @click="isExpanded = false" class="text-gray-400 hover:text-gray-600 focus:outline-none">
+        <button @click="isExpanded = false" class="text-gray-500 hover:text-gray-600 focus:outline-none dark:text-zinc-400">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
         </button>
       </div>
 
       <!-- Zone de Chat -->
-      <div class="flex-1 overflow-y-auto p-3 space-y-4 text-sm bg-gray-50 min-h-0" ref="chatContainer">
-        <div v-if="chatHistory.length === 0" class="text-center text-gray-400 italic mt-4">
+      <div class="flex-1 overflow-y-auto p-3 space-y-4 text-sm bg-gray-50 min-h-0 dark:bg-zinc-800/50" ref="chatContainer">
+        <div v-if="chatHistory.length === 0" class="text-center text-gray-500 italic mt-4 dark:text-zinc-400">
           {{props.message}}
         </div>
 
@@ -55,7 +55,7 @@
           <div 
             :class="[
               'inline-block p-3 rounded-lg max-w-[95%] text-left shadow-sm', 
-              msg.role === 'user' ? 'bg-purple-600 text-white rounded-br-none' : 'bg-white border border-gray-200 text-gray-800 rounded-bl-none'
+              msg.role === 'user' ? 'bg-purple-600 text-white rounded-br-none' : 'bg-white border border-gray-200 text-gray-800 rounded-bl-none dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-100'
             ]"
           >
             <template v-if="msg.role === 'user'">
@@ -71,7 +71,7 @@
           <div v-if="props.layout==='vertical' && msg.role === 'assistant'" class="mt-1 flex justify-start">
             <button 
               @click="insertAnswer(msg)" 
-              class="text-xs text-purple-600 hover:text-purple-800 hover:underline flex items-center"
+              class="text-xs text-purple-600 hover:text-purple-800 hover:underline flex items-center dark:text-purple-400"
             >
               <svg class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" /></svg>
               {{ msg.selection?.target ? 'Remplacer la sélection' : 'Insérer dans l\'email' }}
@@ -80,19 +80,19 @@
         </div>
 
         <div v-if="isTyping" class="text-left">
-          <div class="inline-block p-2 bg-white border border-gray-200 rounded-lg rounded-bl-none shadow-sm text-gray-400 text-xs italic flex space-x-1">
+          <div class="inline-block p-2 bg-white border border-gray-200 rounded-lg rounded-bl-none shadow-sm text-gray-500 text-xs italic flex space-x-1 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-400">
             <span class="animate-bounce">.</span><span class="animate-bounce delay-100">.</span><span class="animate-bounce delay-200">.</span>
           </div>
         </div>
       </div>
 
       <!-- Input de saisie et Auto-complétion -->
-      <div class="p-2 border-t border-gray-200 bg-white flex-shrink-0 relative">
+      <div class="p-2 border-t border-gray-200 bg-white flex-shrink-0 relative dark:border-zinc-800 dark:bg-zinc-900">
         
         <!-- MENU AUTO-COMPLÉTION -->
         <div 
           v-if="showSuggestions" 
-          class="absolute bottom-full left-0 w-full mb-1 bg-white border border-gray-200 rounded-md shadow-lg z-50 max-h-48 overflow-y-auto"
+          class="absolute bottom-full left-0 w-full mb-1 bg-white border border-gray-200 rounded-md shadow-lg z-50 max-h-48 overflow-y-auto dark:bg-zinc-900 dark:border-zinc-800"
         >
           <ul class="py-1">
             <li 
@@ -102,13 +102,13 @@
               @mouseover="selectedShortcutIndex = index"
               :class="[
                 'px-3 py-2 cursor-pointer text-sm flex flex-col transition-colors', 
-                selectedShortcutIndex === index ? 'bg-purple-100 text-purple-900' : 'text-gray-700 hover:bg-gray-50'
+                selectedShortcutIndex === index ? 'bg-purple-100 text-purple-900 dark:bg-purple-900/30 dark:text-purple-300' : 'text-gray-700 hover:bg-gray-50 dark:text-zinc-300 dark:hover:bg-zinc-800'
               ]"
             >
               <span class="font-bold text-xs">{{ shortcut.shortcut }}</span>
-              <span class="text-xs text-gray-500 truncate">{{ shortcut.text }}</span>
+              <span class="text-xs text-gray-500 truncate dark:text-zinc-400">{{ shortcut.text }}</span>
             </li>
-            <li v-if="filteredShortcuts.length === 0" class="px-3 py-2 text-sm text-gray-500 italic text-center">
+            <li v-if="filteredShortcuts.length === 0" class="px-3 py-2 text-sm text-gray-500 italic text-center dark:text-zinc-400">
               Aucun raccourci trouvé
             </li>
           </ul>
@@ -116,7 +116,7 @@
 
         <!-- CONTEXTE : SÉLECTION -->
         <div v-if="activeSelection" data-testid="selection-chip"
-          class="mb-1.5 flex items-center gap-1 text-xs text-purple-800 bg-purple-50 border border-purple-200 rounded px-2 py-1"
+          class="mb-1.5 flex items-center gap-1 text-xs text-purple-800 bg-purple-50 border border-purple-200 rounded px-2 py-1 dark:text-purple-300 dark:bg-purple-900/30 dark:border-purple-800"
           :title="activeSelection.text">
           <span class="truncate flex-1">Sélection : {{ activeSelection.text.length }} caractères — « {{ activeSelection.text.slice(0, 40) }}{{ activeSelection.text.length > 40 ? '…' : '' }} »</span>
           <button type="button" @click="dismissSelection" class="text-purple-500 hover:text-purple-800" title="Utiliser tout le message">×</button>
@@ -130,13 +130,13 @@
             @input="handleInput"
             type="text" 
             placeholder="Demandez à l'IA... (Ctrl+Espace pour raccourcis)" 
-            class="flex-1 text-sm p-2 border border-gray-300 rounded-md outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 transition-shadow pr-8"
+            class="flex-1 text-sm p-2 border border-gray-300 rounded-md outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 transition-shadow pr-8 dark:border-zinc-700"
             :disabled="isTyping"
           />
           <button 
             type="submit" 
             :disabled="!userInput.trim() || isTyping"
-            class="absolute right-1.5 top-1.5 p-1 text-purple-600 hover:bg-purple-50 rounded disabled:opacity-50"
+            class="absolute right-1.5 top-1.5 p-1 text-purple-600 hover:bg-purple-50 rounded disabled:opacity-50 dark:text-purple-400 dark:hover:bg-purple-900/50"
           >
             <svg class="w-4 h-4 transform rotate-90" fill="currentColor" viewBox="0 0 20 20"><path d="M10.894 2.553a1 1 0 00-1.788 0l-7 14a1 1 0 001.169 1.409l5-1.429A1 1 0 009 15.571V11a1 1 0 112 0v4.571a1 1 0 00.725.962l5 1.428a1 1 0 001.17-1.408l-7-14z" /></svg>
           </button>

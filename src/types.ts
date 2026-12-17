@@ -62,6 +62,7 @@ export interface AppConfig {
   rules?: TagRule[];
   notifications?: boolean;
   translate_language?: string | null;
+  html_dark_mode?: HtmlDarkPref | null;
   favorite_lists?: string[] | null;
 }
 
@@ -267,3 +268,6 @@ export interface OutboxEntry {
   lastError: string | null
   stopped: boolean
 }
+
+/** Rendu des mails HTML en thème sombre : auto (selon les couleurs du message), toujours sombre, toujours clair. */
+export type HtmlDarkPref = 'auto' | 'dark' | 'light'

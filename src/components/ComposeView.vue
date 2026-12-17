@@ -1,13 +1,13 @@
 <template>
-  <div @keydown.ctrl.enter.prevent="sendFromKeyboard" @keydown.meta.enter.prevent="sendFromKeyboard" class="flex flex-col h-full bg-white shadow-lg rounded-lg overflow-hidden border border-gray-200">
+  <div @keydown.ctrl.enter.prevent="sendFromKeyboard" @keydown.meta.enter.prevent="sendFromKeyboard" class="flex flex-col h-full bg-white shadow-lg rounded-lg overflow-hidden border border-gray-200 dark:bg-zinc-900 dark:border-zinc-800">
     <!-- Header/Topbar -->
-    <div class="flex items-center justify-between px-4 py-3 bg-gray-50 border-b border-gray-200">
-      <h2 class="text-lg font-semibold text-gray-700">
+    <div class="flex items-center justify-between px-4 py-3 bg-gray-50 border-b border-gray-200 dark:bg-zinc-800/50 dark:border-zinc-800">
+      <h2 class="text-lg font-semibold text-gray-700 dark:text-zinc-300">
         {{ replyMode === 'forward' ? 'Transférer' : replyMode === 'reply' ? 'Répondre' : replyMode === 'new' ? 'Nouveau message' : 'Répondre à tous' }}
       </h2>
       <div class="space-x-2">
         <button @click="close"
-          class="px-3 py-1 text-sm text-gray-600 bg-white border border-gray-300 rounded hover:bg-gray-100 transition-colors">
+          class="px-3 py-1 text-sm text-gray-600 bg-white border border-gray-300 rounded hover:bg-gray-100 transition-colors dark:text-zinc-400 dark:bg-zinc-900 dark:border-zinc-700 dark:hover:bg-zinc-800">
           Annuler
         </button>
         <button @click="sendEmail" :disabled="isSending || !form.to"
@@ -18,17 +18,17 @@
     </div>
 
     <!-- Résultat de l'envoi -->
-    <div v-if="errorMsg" role="alert" data-compose-error class="px-4 py-2 text-sm text-red-700 bg-red-50 border-b border-red-200">{{ errorMsg }}</div>
+    <div v-if="errorMsg" role="alert" data-compose-error class="px-4 py-2 text-sm text-red-700 bg-red-50 border-b border-red-200 dark:text-red-300 dark:bg-red-900/30 dark:border-red-800">{{ errorMsg }}</div>
     <div v-else-if="successMsg" role="status" data-compose-status class="px-4 py-2 text-sm border-b"
       :class="successMsg.includes('boîte d\'envoi') ? 'text-amber-800 bg-amber-50 border-amber-200' : 'text-green-700 bg-green-50 border-green-200'">{{ successMsg }}</div>
 
     <!-- Formulaire (Champs d'entête) -->
-    <div class="flex flex-col px-4 py-2 space-y-2 border-b border-gray-200 bg-gray-50 text-sm">
+    <div class="flex flex-col px-4 py-2 space-y-2 border-b border-gray-200 bg-gray-50 text-sm dark:border-zinc-800 dark:bg-zinc-800/50">
 
       <!-- Compte expéditeur -->
       <div class="flex items-center">
-        <label class="w-20 font-medium text-gray-500 text-right pr-4">De</label>
-        <select v-model="form.account" class="flex-1 bg-transparent border-none focus:ring-0 text-gray-800 p-1">
+        <label class="w-20 font-medium text-gray-500 text-right pr-4 dark:text-zinc-400">De</label>
+        <select v-model="form.account" class="flex-1 bg-transparent border-none focus:ring-0 text-gray-800 p-1 dark:text-zinc-100">
           <option v-for="account in accounts" :key="account.id" :value="account.id">
             {{ account.label }} ({{ account.email }})
           </option>
@@ -37,9 +37,9 @@
 
       <!-- À (To) -->
       <div class="flex items-center">
-        <label class="w-20 font-medium text-gray-500 text-right pr-4">À</label>
+        <label class="w-20 font-medium text-gray-500 text-right pr-4 dark:text-zinc-400">À</label>
         <div :ref="(el) => setContainerRef(el, 'to')"
-          class="relative flex flex-wrap items-center gap-1 p-1 rounded-md dark:bg-zinc-800 focus-within:ring-2 focus-within:ring-blue-500 transition-all  w-full">
+          class="relative flex flex-wrap items-center gap-1 p-1 rounded-md dark:bg-zinc-800 focus-within:ring-2 focus-within:ring-blue-500 transition-all w-full">
           <!-- Pills -->
           <div v-for="addr in recipients['to']" :key="addr.email"
             class="flex items-center gap-1 px-2 py-1 text-blue-700 dark:bg-blue-900 dark:text-blue-300 rounded-full text-xs">
@@ -59,7 +59,7 @@
             <li v-for="(s, index) in suggestions['to']" :key="s.email" @click="selectAddress('to', s)" :class="['p-2 text-sm cursor-pointer hover:bg-blue-50 dark:hover:bg-zinc-700 transition-colors',
               highlightedIndex['to'] === index ? 'bg-blue-100 dark:bg-zinc-700' : '']">
               <div class="font-medium">{{ s.name }}</div>
-              <div class="text-xs text-gray-500">{{ s.email }}</div>
+              <div class="text-xs text-gray-500 dark:text-zinc-400">{{ s.email }}</div>
             </li>
           </ul>
         </div>
@@ -68,9 +68,9 @@
 
       <!-- Cc -->
       <div class="flex items-center">
-        <label class="w-20 font-medium text-gray-500 text-right pr-4">Cc</label>
+        <label class="w-20 font-medium text-gray-500 text-right pr-4 dark:text-zinc-400">Cc</label>
         <div :ref="(el) => setContainerRef(el, 'cc')"
-          class="relative flex flex-wrap items-center gap-1 p-1 rounded-md dark:bg-zinc-800 focus-within:ring-2 focus-within:ring-blue-500 transition-all  w-full">
+          class="relative flex flex-wrap items-center gap-1 p-1 rounded-md dark:bg-zinc-800 focus-within:ring-2 focus-within:ring-blue-500 transition-all w-full">
           <!-- Pills -->
           <div v-for="addr in recipients['cc']" :key="addr.email"
             class="flex items-center gap-1 px-2 py-1 text-blue-700 dark:bg-blue-900 dark:text-blue-300 rounded-full text-xs">
@@ -90,7 +90,7 @@
             <li v-for="(s, index) in suggestions['cc']" :key="s.email" @click="selectAddress('cc', s)" :class="['p-2 text-sm cursor-pointer hover:bg-blue-50 dark:hover:bg-zinc-700 transition-colors',
               highlightedIndex['cc'] === index ? 'bg-blue-100 dark:bg-zinc-700' : '']">
               <div class="font-medium">{{ s.name }}</div>
-              <div class="text-xs text-gray-500">{{ s.email }}</div>
+              <div class="text-xs text-gray-500 dark:text-zinc-400">{{ s.email }}</div>
             </li>
           </ul>
         </div>
@@ -99,9 +99,9 @@
 
       <!-- Bcc -->
       <div class="flex items-center" v-show="showBcc">
-        <label class="w-20 font-medium text-gray-500 text-right pr-4">Cci</label>
+        <label class="w-20 font-medium text-gray-500 text-right pr-4 dark:text-zinc-400">Cci</label>
         <div :ref="(el) => setContainerRef(el, 'bcc')"
-          class="relative flex flex-wrap items-center gap-1 p-1 rounded-md dark:bg-zinc-800 focus-within:ring-2 focus-within:ring-blue-500 transition-all  w-full">
+          class="relative flex flex-wrap items-center gap-1 p-1 rounded-md dark:bg-zinc-800 focus-within:ring-2 focus-within:ring-blue-500 transition-all w-full">
           <!-- Pills -->
           <div v-for="addr in recipients['bcc']" :key="addr.email"
             class="flex items-center gap-1 px-2 py-1 text-blue-700 dark:bg-blue-900 dark:text-blue-300 rounded-full text-xs">
@@ -121,38 +121,38 @@
             <li v-for="(s, index) in suggestions['bcc']" :key="s.email" @click="selectAddress('bcc', s)" :class="['p-2 text-sm cursor-pointer hover:bg-blue-50 dark:hover:bg-zinc-700 transition-colors',
               highlightedIndex['bcc'] === index ? 'bg-blue-100 dark:bg-zinc-700' : '']">
               <div class="font-medium">{{ s.name }}</div>
-              <div class="text-xs text-gray-500">{{ s.email }}</div>
+              <div class="text-xs text-gray-500 dark:text-zinc-400">{{ s.email }}</div>
             </li>
           </ul>
         </div>
       </div>
 
       <!-- Sujet et actions -->
-      <div class="flex items-center pt-2 border-t border-gray-200">
-        <label class="w-20 font-medium text-gray-500 text-right pr-4">Sujet</label>
+      <div class="flex items-center pt-2 border-t border-gray-200 dark:border-zinc-800">
+        <label class="w-20 font-medium text-gray-500 text-right pr-4 dark:text-zinc-400">Sujet</label>
         <input v-model="form.subject" type="text"
-          class="flex-1 font-semibold bg-transparent border-none focus:ring-0 text-gray-800 p-1" />
+          class="flex-1 font-semibold bg-transparent border-none focus:ring-0 text-gray-800 p-1 dark:text-zinc-100" />
 
         <div v-if="editor" class="flex items-center space-x-3 ml-2">
 
-                                <select v-if="editor && !props.isHtml && config?.lthostport && config?.lthostport !==''" v-model="spellLanguage" class="text-xs border border-gray-300 rounded p-1">
+                                <select v-if="editor && !props.isHtml && config?.lthostport && config?.lthostport !==''" v-model="spellLanguage" class="text-xs border border-gray-300 rounded p-1 dark:border-zinc-700">
               <option value="fr">Français</option>
               <option value="en-US">English</option>
             </select>
 
             <button v-if="editor && !props.isHtml && config?.lthostport && config?.lthostport !==''" @click="checkSpelling" :disabled="isCheckingSpelling || !props.config?.lthostport"
-              class="px-3 py-1.5 text-sm bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-md transition-colors">
+              class="px-3 py-1.5 text-sm bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-md transition-colors dark:bg-blue-900/30 dark:text-blue-300 dark:hover:bg-blue-900/50">
               {{ isCheckingSpelling ? 'Vérification...' : "Vérifier l'orthographe" }}
             </button>
 
 
-          <button @click="showBcc = !showBcc" class="text-xs text-gray-500 hover:text-blue-600 transition-colors">
+          <button @click="showBcc = !showBcc" class="text-xs text-gray-500 hover:text-blue-600 transition-colors dark:text-zinc-400">
             {{ showBcc ? 'Cacher Cci' : 'Ajouter Cci' }}
           </button>
 
           <!-- Bouton Ajouter une pièce jointe -->
           <button @click="addAttachments"
-            class="flex items-center text-xs text-gray-500 hover:text-blue-600 transition-colors"
+            class="flex items-center text-xs text-gray-500 hover:text-blue-600 transition-colors dark:text-zinc-400"
             title="Ajouter une pièce jointe">
             <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"
               xmlns="http://www.w3.org/2000/svg">
@@ -167,10 +167,10 @@
     </div>
 
     <!-- Zone des pièces jointes -->
-    <div v-if="attachments.length > 0" class="flex flex-wrap gap-2 px-4 py-2 bg-gray-100 border-b border-gray-200">
+    <div v-if="attachments.length > 0" class="flex flex-wrap gap-2 px-4 py-2 bg-gray-100 border-b border-gray-200 dark:bg-zinc-800 dark:border-zinc-800">
       <div v-for="(file, index) in attachments" :key="file.path"
-        class="flex items-center bg-white border border-gray-300 rounded px-2 py-1 text-xs text-gray-700 shadow-sm">
-        <svg class="w-3 h-3 text-gray-400 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"
+        class="flex items-center bg-white border border-gray-300 rounded px-2 py-1 text-xs text-gray-700 shadow-sm dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-300">
+        <svg class="w-3 h-3 text-gray-500 mr-1.5 dark:text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"
           xmlns="http://www.w3.org/2000/svg">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
             d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13">
@@ -186,7 +186,7 @@
 
     <!-- Zone de texte (Body) -->
     <!-- Zone de texte (Body) -->
-    <div class="flex-1 relative bg-white flex flex-col min-h-0">
+    <div class="flex-1 relative bg-white flex flex-col min-h-0 dark:bg-zinc-900">
 
 
 
@@ -194,43 +194,43 @@
       <div class="flex-1 flex flex-row mt-2 overflow-hidden gap-4">
 
         <!-- Conteneur GLOBAL Éditeur -->
-        <div class="flex-1 border border-gray-300 rounded-md overflow-hidden bg-white flex flex-col">
+        <div class="flex-1 border border-gray-300 rounded-md overflow-hidden bg-white flex flex-col dark:border-zinc-700 dark:bg-zinc-900">
 
           <!-- Barre d'outils Tiptap (Masquée si isHtml est faux) -->
           <div v-if="props.isHtml && editor"
-            class="flex flex-wrap items-center gap-1 p-2 border-b border-gray-200 bg-gray-50 flex-shrink-0 z-20">
+            class="flex flex-wrap items-center gap-1 p-2 border-b border-gray-200 bg-gray-50 flex-shrink-0 z-20 dark:border-zinc-800 dark:bg-zinc-800/50">
             <button @click="editor.chain().focus().toggleHeading({ level: 1 }).run()"
-              :class="{ 'bg-gray-200': editor.isActive('heading', { level: 1 }) }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 font-bold w-8 h-8">H1</button>
+              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('heading', { level: 1 }) }"
+              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 font-bold w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">H1</button>
             <button @click="editor.chain().focus().toggleHeading({ level: 2 }).run()"
-              :class="{ 'bg-gray-200': editor.isActive('heading', { level: 2 }) }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 font-bold w-8 h-8">H2</button>
+              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('heading', { level: 2 }) }"
+              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 font-bold w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">H2</button>
 
             <button @click="editor.chain().focus().toggleBold().run()"
-              :class="{ 'bg-gray-200': editor.isActive('bold') }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 font-bold w-8 h-8">B</button>
+              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('bold') }"
+              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 font-bold w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">B</button>
             <button @click="editor.chain().focus().toggleItalic().run()"
-              :class="{ 'bg-gray-200': editor.isActive('italic') }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 italic w-8 h-8">I</button>
+              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('italic') }"
+              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 italic w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">I</button>
             <button @click="editor.chain().focus().toggleStrike().run()"
-              :class="{ 'bg-gray-200': editor.isActive('strike') }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 line-through w-8 h-8">S</button>
-            <div class="w-px h-5 bg-gray-300 mx-1"></div>
+              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('strike') }"
+              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 line-through w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">S</button>
+            <div class="w-px h-5 bg-gray-300 mx-1 dark:bg-zinc-600"></div>
             <button @click="editor.chain().focus().toggleBulletList().run()"
-              :class="{ 'bg-gray-200': editor.isActive('bulletList') }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 w-8 h-8">•</button>
+              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('bulletList') }"
+              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">•</button>
             <button @click="editor.chain().focus().toggleOrderedList().run()"
-              :class="{ 'bg-gray-200': editor.isActive('orderedList') }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 w-8 h-8">1.</button>
-            <div class="w-px h-5 bg-gray-300 mx-1"></div>
+              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('orderedList') }"
+              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">1.</button>
+            <div class="w-px h-5 bg-gray-300 mx-1 dark:bg-zinc-600"></div>
 
-            <select v-model="spellLanguage" class="text-xs border border-gray-300 rounded p-1">
+            <select v-model="spellLanguage" class="text-xs border border-gray-300 rounded p-1 dark:border-zinc-700">
               <option value="fr">Français</option>
               <option value="en-US">English</option>
             </select>
 
             <button @click="checkSpelling" :disabled="isCheckingSpelling || !props.config?.lthostport"
-              class="px-3 py-1.5 text-sm bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-md transition-colors">
+              class="px-3 py-1.5 text-sm bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-md transition-colors dark:bg-blue-900/30 dark:text-blue-300 dark:hover:bg-blue-900/50">
               {{ isCheckingSpelling ? 'Vérification...' : "Vérifier l'orthographe" }}
             </button>
 
@@ -248,7 +248,7 @@
             <!-- Calques des erreurs LT (Étirés aussi) -->
             <div class="absolute inset-0 pointer-events-none overflow-hidden z-10">
               <div v-for="(overlay, i) in errorOverlays" :key="i"
-                class="absolute pointer-events-auto cursor-context-menu hover:bg-red-50 hover:bg-opacity-30" :style="{
+                class="absolute pointer-events-auto cursor-context-menu hover:bg-red-50 hover:bg-opacity-30 dark:hover:bg-red-900/50" :style="{
                   top: overlay.bounds.top + 'px',
                   left: overlay.bounds.left + 'px',
                   width: overlay.bounds.width + 'px',
@@ -270,21 +270,21 @@
       <!-- MENU CONTEXTUEL DES SUGGESTIONS -->
       <Teleport to="body">
         <div v-if="spellMenu.show && spellMenu.match"
-          class="fixed z-[100] w-64 bg-white border border-gray-200 rounded-md shadow-xl overflow-hidden" :style="{
+          class="fixed z-[100] w-64 bg-white border border-gray-200 rounded-md shadow-xl overflow-hidden dark:bg-zinc-900 dark:border-zinc-800" :style="{
             top: spellMenu.y + 'px', left: spellMenu.x + 'px',
             transform: `translate(${spellMenu.isLeftwards ? 'calc(-100% - 5px)' : '5px'}, ${spellMenu.isUpwards ? 'calc(-100% - 5px)' : '5px'})`
           }" @contextmenu.prevent @click.stop>
-          <div class="px-3 py-2 bg-red-50 border-b border-red-100 text-xs font-semibold text-red-800">
+          <div class="px-3 py-2 bg-red-50 border-b border-red-100 text-xs font-semibold text-red-800 dark:bg-red-900/30 dark:border-red-800 dark:text-red-300">
             {{ spellMenu.match.message }}
           </div>
 
           <div class="max-h-48 overflow-y-auto">
             <button v-for="rep in spellMenu.match.replacements" :key="rep.value" @click="applyCorrection(rep.value)"
-              class="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700 transition-colors">
+              class="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700 transition-colors dark:text-zinc-300 dark:hover:bg-blue-900/50">
               {{ rep.value }}
             </button>
 
-            <div v-if="spellMenu.match.replacements.length === 0" class="px-4 py-3 text-sm text-gray-500 italic">
+            <div v-if="spellMenu.match.replacements.length === 0" class="px-4 py-3 text-sm text-gray-500 italic dark:text-zinc-400">
               Aucune suggestion
             </div>
           </div>

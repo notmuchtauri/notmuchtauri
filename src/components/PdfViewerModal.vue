@@ -6,7 +6,7 @@
         <div class="flex items-center gap-2 px-3 py-2 bg-white dark:bg-zinc-800 border-b border-gray-200 dark:border-zinc-700 text-sm">
           <span class="font-medium truncate flex-1" :title="filename">{{ filename }}</span>
 
-          <span v-if="pageCount" class="text-gray-500 tabular-nums">{{ currentPage }} / {{ pageCount }}</span>
+          <span v-if="pageCount" class="text-gray-500 tabular-nums dark:text-zinc-400">{{ currentPage }} / {{ pageCount }}</span>
 
           <div class="w-px h-4 bg-gray-300 dark:bg-zinc-600 mx-1"></div>
           <button type="button" class="toolbar-btn" title="Zoom arrière" @click="setScale(scale - 0.25)" :disabled="scale <= MIN_SCALE">−</button>
@@ -22,11 +22,11 @@
 
         <!-- Pages -->
         <div ref="scrollRef" class="flex-1 overflow-auto" @scroll="onScroll">
-          <div v-if="loading" class="p-8 text-center text-gray-500">Chargement du PDF…</div>
-          <div v-else-if="error" class="p-8 text-center text-red-600">{{ error }}</div>
+          <div v-if="loading" class="p-8 text-center text-gray-500 dark:text-zinc-400">Chargement du PDF…</div>
+          <div v-else-if="error" class="p-8 text-center text-red-600 dark:text-red-400">{{ error }}</div>
           <div v-else class="flex flex-col items-center gap-4 py-4">
             <div v-for="page in pages" :key="page.number" :data-page="page.number"
-              class="pdf-page bg-white shadow"
+              class="pdf-page bg-white shadow dark:bg-zinc-900"
               :style="{ width: page.width * scale + 'px', height: page.height * scale + 'px' }">
               <canvas :ref="el => setCanvas(page.number, el as HTMLCanvasElement | null)" class="block w-full h-full"></canvas>
             </div>

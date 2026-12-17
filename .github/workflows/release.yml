@@ -65,6 +65,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: lts/*
+          cache: npm
 
       - name: install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -79,7 +80,9 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
       - name: install frontend dependencies
-        run: yarn install # change this to npm, pnpm or bun depending on which one you use.
+        # npm ci installe exactement les versions de package-lock.json : les paquets npm
+        # @tauri-apps restent alignés sur les crates de Cargo.lock.
+        run: npm ci
 
       - uses: tauri-apps/tauri-action@v0
         env:

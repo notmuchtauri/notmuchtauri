@@ -2,34 +2,34 @@
   <div class="relative w-full" :data-message-id="message.id">
 
     <!-- Ligne verticale pour montrer la hiérarchie visuelle (visible à partir du niveau 1) -->
-    <div v-if="depth > 0" class="absolute left-[-16px] top-6 bottom-0 w-0.5 bg-gray-200"></div>
+    <div v-if="depth > 0" class="absolute left-[-16px] top-6 bottom-0 w-0.5 bg-gray-200 dark:bg-zinc-700"></div>
 
     <!-- Carte du message -->
-    <div class="border rounded-lg mb-3 shadow-sm transition-all duration-200 bg-white overflow-hidden"
+    <div class="border border-gray-200 dark:border-zinc-700 rounded-lg mb-3 shadow-sm transition-all duration-200 bg-white overflow-hidden dark:bg-zinc-900"
       :class="{ 'ml-8': depth > 0 }">
       <!-- Header du message (Cliquable pour Collapse) -->
       <!-- Header du message -->
       <div @click="toggle"
-        class="cursor-pointer p-3 flex justify-between items-start sm:items-center hover:bg-gray-50 transition-colors"
-        :class="{ 'bg-gray-100 border-b': isExpanded }">
+        class="cursor-pointer p-3 flex justify-between items-start sm:items-center hover:bg-gray-50 transition-colors dark:hover:bg-zinc-800"
+        :class="{ 'bg-gray-100 border-b dark:bg-zinc-800': isExpanded }">
         <div class="flex items-start sm:items-center space-x-3 overflow-hidden">
           <!-- Avatar minimaliste -->
           <div
-            class="w-8 h-8 mt-1 sm:mt-0 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold flex-shrink-0">
+            class="w-8 h-8 mt-1 sm:mt-0 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300 flex items-center justify-center font-bold flex-shrink-0">
             {{ getInitials(message.from) }}
           </div>
 
           <div class="flex flex-col truncate">
             <!-- Ligne 1 : Nom + Badges -->
               <div class="flex items-center gap-2 flex-wrap">
-                <span class="font-semibold text-gray-800 text-sm truncate">
+                <span class="font-semibold text-gray-800 text-sm truncate dark:text-zinc-100">
                   {{ extractName(message.from) }}
                 </span>
 
                 <!-- Badges dynamiques des tags -->
                 <div class="flex flex-wrap items-center gap-1.5">
                   <span v-for="tag in visibleTags" :key="tag" :class="[getTagStyle(tag).bg, getTagStyle(tag).text]"
-                    class="group inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider transition-colors border border-transparent hover:border-gray-300">
+                    class="group inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider transition-colors border border-transparent hover:border-gray-300 dark:hover:border-zinc-700">
                     <!-- Icônes des tags (Gardez vos SVG définis dans la réponse précédente ici) -->
                     <svg v-if="getTagStyle(tag).icon === 'todo'" class="w-3 h-3 mr-1" fill="none" stroke="currentColor"
                       viewBox="0 0 24 24">
@@ -72,8 +72,8 @@
 
                   <!-- Bouton Todo Rapide -->
                   <button @click.stop="toggleTodo"
-                    class="ml-1 p-0.5 rounded text-gray-400 hover:bg-gray-200 transition-colors"
-                    :class="{ 'text-orange-500 bg-orange-100 hover:bg-orange-200': localTags.includes('todo') }"
+                    class="ml-1 p-0.5 rounded text-gray-500 hover:bg-gray-200 transition-colors dark:text-zinc-400 dark:hover:bg-zinc-700"
+                    :class="{ 'text-orange-500 bg-orange-100 hover:bg-orange-200 dark:bg-orange-900/30 dark:hover:bg-orange-900/50': localTags.includes('todo') }"
                     title="Marquer comme Todo">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <!-- Icône d'une liste de tâche (Check-square) -->
@@ -85,7 +85,7 @@
                   <!-- Bouton d'ajout de tag personnalisé -->
                   <!-- Bouton d'ajout de tag personnalisé -->
                   <button @click.stop="openTagModal"
-                    class="p-0.5 rounded text-gray-400 hover:bg-gray-200 hover:text-blue-500 transition-colors"
+                    class="p-0.5 rounded text-gray-500 hover:bg-gray-200 hover:text-blue-500 transition-colors dark:text-zinc-400 dark:hover:bg-zinc-700"
                     title="Ajouter un tag">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <!-- Icône Plus -->
@@ -98,13 +98,13 @@
               </div>
 
             <!-- Ligne 2 : Aperçu du texte -->
-            <span v-if="!isExpanded" class="text-xs text-gray-500 truncate mt-0.5">
+            <span v-if="!isExpanded" class="text-xs text-gray-500 truncate mt-0.5 dark:text-zinc-400">
               {{ snippet }}
             </span>
           </div>
         </div>
 
-        <div class="flex items-center space-x-4 flex-shrink-0 text-sm text-gray-500 ml-2">
+        <div class="flex items-center space-x-4 flex-shrink-0 text-sm text-gray-600 ml-2 dark:text-zinc-400">
           <span>{{ formattedDate }}</span>
           <svg class="w-5 h-5 transform transition-transform" :class="isExpanded ? 'rotate-180' : ''" fill="none"
             stroke="currentColor" viewBox="0 0 24 24">
@@ -113,7 +113,7 @@
         </div>
       </div>
       <!-- Corps du message (Affiché si isExpanded est true) -->
-      <div v-show="isExpanded" class="p-4 bg-white">
+      <div v-show="isExpanded" class="p-4 bg-white dark:bg-zinc-900">
         <div class="mb-4 bg-gray-50 dark:bg-zinc-800/50 p-4 rounded-lg border border-gray-200 dark:border-zinc-800">
           <!-- Header with Actions -->
           <div class="flex justify-between items-start mb-4">
@@ -172,7 +172,7 @@
 
               <!-- Traduire avec l'IA (si un modèle est configuré) -->
               <button v-if="hasLlm" @click="toggleTranslation" :disabled="translating" data-translate
-                class="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-violet-700 bg-violet-50 hover:bg-violet-100 dark:bg-violet-900/30 dark:text-violet-300 rounded-md transition-colors border border-violet-200 dark:border-violet-800 disabled:opacity-60">
+                class="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-violet-700 bg-violet-50 hover:bg-violet-100 dark:bg-violet-900/30 dark:text-violet-300 rounded-md transition-colors border border-violet-200 dark:border-violet-800 disabled:opacity-60 dark:hover:bg-violet-900/50">
                 <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" />
                 </svg>
@@ -203,15 +203,15 @@
         <!-- Contenu (HTML prioritaire, sinon Texte) -->
         <InvitationCard v-if="message.invitation" :invitation="message.invitation" :message-id="message.id"
           :tags="message.tags" @answered="onInvitationAnswered" />
-        <div v-if="processedHtml" class="email-body prose max-w-none text-sm" v-html="processedHtml"></div>
+        <EmailHtml v-if="processedHtml" :html="processedHtml" :pref="config()?.html_dark_mode" />
 
         <pre v-else-if="message.textBody"
-          class="whitespace-pre-wrap font-sans text-sm text-gray-800">{{ message.textBody }}</pre>
-        <div v-else class="italic text-gray-400 text-sm">Ce message est vide.</div>
+          class="whitespace-pre-wrap font-sans text-sm text-gray-800 dark:text-zinc-100">{{ message.textBody }}</pre>
+        <div v-else class="italic text-gray-500 text-sm dark:text-zinc-400">Ce message est vide.</div>
 
         <!-- Traduction, sous l'original -->
         <div v-if="translating || translation || translationError" data-translation
-          class="mt-4 p-3 rounded-lg border border-violet-200 bg-violet-50/50 dark:bg-zinc-900 text-sm">
+          class="mt-4 p-3 rounded-lg border border-violet-200 bg-violet-50/50 dark:bg-zinc-900 text-sm dark:border-violet-800">
           <div class="flex items-center justify-between mb-2 text-xs text-violet-700 dark:text-violet-300">
             <span class="font-semibold uppercase tracking-wider">
               Traduction<template v-if="translation"> ({{ translation.language }})</template>
@@ -219,14 +219,14 @@
             <span v-if="translating && progress.total > 1">{{ progress.done }} / {{ progress.total }} morceaux</span>
             <button v-else-if="translation" type="button" class="hover:underline" @click="hideTranslation">Revenir à l'original</button>
           </div>
-          <p v-if="translationError" class="text-red-600">
+          <p v-if="translationError" class="text-red-600 dark:text-red-400">
             {{ translationError }}
             <button type="button" class="ml-2 underline" @click="translate">Réessayer</button>
           </p>
-          <p v-else-if="translating" class="text-gray-500 italic">Traduction en cours…</p>
+          <p v-else-if="translating" class="text-gray-500 italic dark:text-zinc-400">Traduction en cours…</p>
           <template v-else-if="translation">
             <pre class="whitespace-pre-wrap font-sans text-gray-800 dark:text-zinc-200">{{ translation.text }}</pre>
-            <p v-if="translation.truncated" class="mt-2 text-xs text-amber-700">Message très long : seul le début a été traduit.</p>
+            <p v-if="translation.truncated" class="mt-2 text-xs text-amber-700 dark:text-amber-300">Message très long : seul le début a été traduit.</p>
           </template>
         </div>
 
@@ -236,18 +236,18 @@
           :filename="pdfPreview.filename" @close="pdfPreview = null"
           @open-external="openAttachment(pdfPreview); pdfPreview = null"
           @save="downloadAttachment(pdfPreview); pdfPreview = null" />
-        <div v-if="message.attachments.length > 0" class="mt-6 pt-4 border-t border-gray-100">
-          <p class="text-xs font-semibold text-gray-500 mb-2 uppercase tracking-wider">Pièces jointes</p>
+        <div v-if="message.attachments.length > 0" class="mt-6 pt-4 border-t border-gray-100 dark:border-zinc-800">
+          <p class="text-xs font-semibold text-gray-500 mb-2 uppercase tracking-wider dark:text-zinc-400">Pièces jointes</p>
 
           <div class="flex flex-wrap gap-2">
             <div v-for="att in message.attachments" :key="att.partId" class="flex flex-col">
               <div class="group flex items-center rounded text-sm transition-colors"
-                :class="downloadingParts.has(att.partId) ? 'bg-blue-50 text-blue-600' : 'bg-gray-100 hover:bg-gray-200 text-gray-700'">
+                :class="downloadingParts.has(att.partId) ? 'bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400' : 'bg-gray-100 hover:bg-gray-200 text-gray-700 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-300'">
                 <!-- Clic principal : ouvrir avec l'application par défaut -->
                 <button type="button" @click="onAttachmentClick(att)" :disabled="downloadingParts.has(att.partId)"
                   class="flex items-center space-x-2 pl-3 pr-2 py-2 cursor-pointer"
                   :title="isPdf(att) ? 'Aperçu du PDF' : 'Ouvrir avec l\'application par défaut'">
-                  <svg v-if="downloadingParts.has(att.partId)" class="animate-spin w-4 h-4 text-blue-600"
+                  <svg v-if="downloadingParts.has(att.partId)" class="animate-spin w-4 h-4 text-blue-600 dark:text-blue-400"
                     xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                     <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                     <path class="opacity-75" fill="currentColor"
@@ -255,7 +255,7 @@
                     </path>
                   </svg>
                   <!-- Trombone -->
-                  <svg v-else class="w-4 h-4 text-gray-500 group-hover:text-blue-500 transition-colors" fill="none"
+                  <svg v-else class="w-4 h-4 text-gray-500 group-hover:text-blue-500 transition-colors dark:text-zinc-400" fill="none"
                     stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                       d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
@@ -264,7 +264,7 @@
                 </button>
                 <!-- Action secondaire : enregistrer sous -->
                 <button type="button" @click="downloadAttachment(att)" :disabled="downloadingParts.has(att.partId)"
-                  class="px-2 py-2 border-l border-gray-200 text-gray-400 hover:text-blue-600 cursor-pointer"
+                  class="px-2 py-2 border-l border-gray-200 text-gray-500 hover:text-blue-600 cursor-pointer dark:border-zinc-800 dark:text-zinc-400"
                   title="Enregistrer sous…">
                   <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -272,7 +272,7 @@
                   </svg>
                 </button>
               </div>
-              <p v-if="attachmentErrors.get(att.partId)" class="mt-1 max-w-xs text-xs text-red-600">
+              <p v-if="attachmentErrors.get(att.partId)" class="mt-1 max-w-xs text-xs text-red-600 dark:text-red-400">
                 {{ attachmentErrors.get(att.partId) }}
               </p>
             </div>
@@ -298,25 +298,25 @@
       class="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-gray-900 bg-opacity-40 backdrop-blur-sm transition-opacity"
       @click="closeTagModal">
       <!-- @click.stop empêche le clic sur la modale de fermer la modale (qui est géré par l'overlay bg-gray-900 au-dessus) -->
-      <div @click.stop class="bg-white rounded-xl shadow-2xl w-full max-w-sm overflow-hidden transform transition-all">
+      <div @click.stop class="bg-white rounded-xl shadow-2xl w-full max-w-sm overflow-hidden transform transition-all dark:bg-zinc-900">
         <div class="px-6 py-4">
-          <h3 class="text-lg font-semibold text-gray-900 mb-2">Ajouter un tag</h3>
-          <p class="text-sm text-gray-500 mb-4">Saisissez le nom du nouveau tag pour ce message.</p>
+          <h3 class="text-lg font-semibold text-gray-900 mb-2 dark:text-zinc-100">Ajouter un tag</h3>
+          <p class="text-sm text-gray-500 mb-4 dark:text-zinc-400">Saisissez le nom du nouveau tag pour ce message.</p>
 
           <!-- L'événement @keyup.enter valide, @keyup.esc ferme la modale -->
           <input ref="tagInputRef" v-model="newTagValue" @keyup.enter="confirmCustomTag" @keyup.escape="closeTagModal"
             type="text" placeholder="Ex: urgent, projet-x, a-lire..."
-            class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm" />
+            class="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm dark:border-zinc-700" />
         </div>
 
         <div
-          class="px-6 py-3 bg-gray-50 flex flex-row-reverse space-x-2 space-x-reverse rounded-b-xl border-t border-gray-100">
+          class="px-6 py-3 bg-gray-50 flex flex-row-reverse space-x-2 space-x-reverse rounded-b-xl border-t border-gray-100 dark:bg-zinc-800/50 dark:border-zinc-800">
           <button @click="confirmCustomTag"
             class="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors">
             Ajouter
           </button>
           <button @click="closeTagModal"
-            class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors">
+            class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors dark:text-zinc-300 dark:bg-zinc-900 dark:border-zinc-700 dark:hover:bg-zinc-800">
             Annuler
           </button>
         </div>
@@ -351,6 +351,7 @@ import IcsEventModal from './IcsEventModal.vue'
 import PdfViewerModal from './PdfViewerModal.vue'
 import InvitationCard from './InvitationCard.vue'
 import QuickReplies from './QuickReplies.vue'
+import EmailHtml from './EmailHtml.vue'
 
 const props = defineProps({
   message: {
@@ -672,7 +673,6 @@ onMounted(async () => {
   if (!props.message.htmlBody ) return
 
   let tempHtml = props.message.htmlBody
-  tempHtml =enforceTargetBlank(tempHtml);
 
   if ( props.message.inlineImages.length === 0)
   {
@@ -717,35 +717,6 @@ onMounted(async () => {
 })
 
 
-/**
- * Analyse une chaîne HTML, trouve tous les liens <a href="..."> 
- * et s'assure qu'ils ont target="_blank" et rel="noopener noreferrer"
- */
-function enforceTargetBlank(htmlString: string): string {
-  if (!htmlString) return '';
-
-  // 1. Convertir la chaîne en un objet DOM virtuel
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(htmlString, 'text/html');
-
-  // 2. Récupérer toutes les balises <a>
-  const links = doc.querySelectorAll('a');
-
-  // 3. Boucler sur chaque lien
-  links.forEach(link => {
-    // On s'assure que c'est un vrai lien avec un href (certaines balises <a> sont juste des ancres internes)
-    if (link.hasAttribute('href')) {
-      // Force l'ouverture dans une nouvelle fenêtre/le navigateur par défaut
-      link.setAttribute('target', '_blank');
-      
-      // TRÈS IMPORTANT pour la sécurité : empêche le site de destination 
-      // d'exécuter du JS dans la fenêtre de votre application Tauri
-      link.setAttribute('rel', 'noopener noreferrer');
-    }
-  });
-  // 4. Retourner le HTML modifié (on prend le contenu du body)
-  return doc.body.innerHTML;
-}
 
 // Formater la date proprement
 const formattedDate = computed(() => {
@@ -801,27 +772,3 @@ const convertToEvent = (message: MessageDto) => {
   isEventModalOpen.value = true
 }
 </script>
-
-<style scoped>
-/* 
-  Si vous n'utilisez pas @tailwindcss/typography (plugin "prose"), 
-  ajoutez des styles basiques ici pour l'affichage brut de l'email HTML.
-*/
-:deep(.email-body a) {
-  color: #2563eb;
-  text-decoration: underline;
-}
-
-:deep(.email-body blockquote) {
-  border-left: 4px solid #e5e7eb;
-  padding-left: 1rem;
-  color: #4b5563;
-  margin-left: 0;
-  margin-right: 0;
-}
-
-:deep(.email-body img) {
-  max-width: 100%;
-  height: auto;
-}
-</style>
