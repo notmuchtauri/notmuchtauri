@@ -167,6 +167,11 @@ pub struct ReplyData {
     pub references: String,
 }
 
+/// notmuch query for one message id, quoted (`"` doubled) so any id is one term.
+pub fn id_query(message_id: &str) -> String {
+    format!("id:\"{}\"", message_id.trim().trim_matches(['<', '>']).replace('"', "\"\""))
+}
+
 /// A header of `notmuch reply`'s `reply-headers`, whatever its case
 /// (notmuch writes `In-reply-to`).
 fn reply_header(headers: &Value, name: &str) -> String {
@@ -360,6 +365,21 @@ impl NotMuchWrapper {
         }
     }
 
+    /// Tags the message that was answered (`replied`) or forwarded (`passed`).
+    /// With `maildir.synchronize_flags`, notmuch turns them into the maildir
+    /// flags R and P (R becomes IMAP `\Answered` through mbsync).
+    pub fn mark_original(message_id: &str, tag: &str) -> Result<(), String> {
+        let output = Command::new("notmuch")
+            .args(["tag", &format!("+{tag}"), "--", &id_query(message_id)])
+            .output()
+            .map_err(|e| format!("Erreur d'exécution notmuch: {e}"))?;
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(format!("Erreur notmuch: {}", String::from_utf8_lossy(&output.stderr).trim()))
+        }
+    }
+
     pub fn modify_message_tag(message_id: &str, tag: &str, action: &str) -> Result<(), String> {
         // action doit être "add" ou "remove"
         let prefix = match action {
@@ -435,9 +455,10 @@ impl NotMuchWrapper {
         if reply_mode == "forward" {
             to = String::new();
             cc = String::new();
-            // A forward starts a new thread.
+            // A forward starts a new thread for its recipients; References to
+            // the original only files it in the original's thread locally.
             in_reply_to = String::new();
-            references = String::new();
+            references = format!("<{}>", message_id.trim_matches(['<', '>']));
             if subject.starts_with("Re:") {
                 subject = subject.replacen("Re:", "Fwd:", 1);
             } else if !subject.starts_with("Fwd:") {
@@ -859,8 +880,28 @@ fi"#,
 
         let forward = NotMuchWrapper::get_reply_data("root@example.org".into(), "forward".into(), no_message()).unwrap();
         assert_eq!(forward.in_reply_to, "");
-        assert_eq!(forward.references, "");
+        assert_eq!(forward.references, "<root@example.org>");
         assert_eq!(forward.subject, "Fwd: Rapport");
+    }
+
+    #[test]
+    fn id_query_is_one_quoted_term() {
+        assert_eq!(id_query("root@example.org"), r#"id:"root@example.org""#);
+        assert_eq!(id_query("<a b\"c@x>"), r#"id:"a b""c@x""#);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn mark_original_tags_the_message() {
+        use crate::test_support::{fake_notmuch, isolated_home};
+        let mut env = isolated_home("mark-original");
+        let log = env.dir.join("args.log");
+        fake_notmuch(&mut env, &format!(r#"printf '%s|' "$@" > '{}'"#, log.display()));
+        NotMuchWrapper::mark_original("root@example.org", "replied").unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), r#"tag|+replied|--|id:"root@example.org"|"#);
+
+        fake_notmuch(&mut env, "echo 'database locked' >&2; exit 1");
+        assert!(NotMuchWrapper::mark_original("root@example.org", "passed").unwrap_err().contains("database locked"));
     }
 
     #[test]

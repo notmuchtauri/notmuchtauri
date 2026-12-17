@@ -37,6 +37,34 @@ pub struct EmailPayload {
     pub in_reply_to: Option<String>,
     #[serde(default)]
     pub references: Option<String>,
+    /// Message répondu ou transféré, à marquer après l'envoi.
+    #[serde(default)]
+    pub mark_original: Option<MarkOriginal>,
+}
+
+/// Tag posé sur le message d'origine une fois la réponse ou le transfert parti
+/// (ou mis en boîte d'envoi).
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum OriginalMark {
+    Replied,
+    Passed,
+}
+
+impl OriginalMark {
+    pub fn tag(self) -> &'static str {
+        match self {
+            OriginalMark::Replied => "replied",
+            OriginalMark::Passed => "passed",
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MarkOriginal {
+    pub message_id: String,
+    pub tag: OriginalMark,
 }
 
 /// Liste d'identifiants de message (`<a@b> <c@d>`) nettoyée : seuls les `<…>`
@@ -363,6 +391,13 @@ mod tests {
         let raw = String::from_utf8(msg.formatted()).unwrap();
         assert!(raw.contains("In-Reply-To: <root@example.test>"), "{raw}");
         assert!(raw.contains("References: <a@example.test> <root@example.test>"), "{raw}");
+    }
+
+    #[test]
+    fn mark_original_accepts_only_known_tags() {
+        let ok: MarkOriginal = serde_json::from_str(r#"{"messageId":"a@b","tag":"passed"}"#).unwrap();
+        assert_eq!(ok.tag.tag(), "passed");
+        assert!(serde_json::from_str::<MarkOriginal>(r#"{"messageId":"a@b","tag":"spam"}"#).is_err());
     }
 
     #[test]

@@ -177,15 +177,24 @@ struct SendOutcome {
 }
 
 #[tauri::command]
-async fn send_email(app: tauri::AppHandle, payload: EmailPayload) -> Result<SendOutcome, String> {
+async fn send_email(app: tauri::AppHandle, mut payload: EmailPayload) -> Result<SendOutcome, String> {
     use tauri::Emitter;
-    match MSMTPWrapper::send_email(payload).await? {
-        outbox::Delivery::Sent => Ok(SendOutcome { queued: false, reason: None }),
+    let mark = payload.mark_original.take();
+    let outcome = match MSMTPWrapper::send_email(payload).await? {
+        outbox::Delivery::Sent => SendOutcome { queued: false, reason: None },
         outbox::Delivery::Queued(reason) => {
             let _ = app.emit("outbox-changed", ());
-            Ok(SendOutcome { queued: true, reason: Some(reason) })
+            SendOutcome { queued: true, reason: Some(reason) }
+        }
+    };
+    // Sent or queued: the original is marked answered / forwarded. A failure
+    // here must not report the message as unsent.
+    if let Some(mark) = mark {
+        if let Err(e) = NotMuchWrapper::mark_original(&mark.message_id, mark.tag.tag()) {
+            eprintln!("Tag {} non posé sur {} : {e}", mark.tag.tag(), mark.message_id);
         }
     }
+    Ok(outcome)
 }
 
 /// Messages waiting in the outbox.

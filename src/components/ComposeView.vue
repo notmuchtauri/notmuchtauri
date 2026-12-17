@@ -1144,9 +1144,10 @@ const init = async () => {
     })
 
         form.subject = replyData.subject || ''
-        // En-têtes de fil : la réponse rejoint la conversation (pas pour un transfert).
-        if (props.replyMode === 'reply' || props.replyMode === 'reply-all') {
-          threadHeaders.inReplyTo = replyData.inReplyTo || ''
+        // En-têtes de fil : la réponse rejoint la conversation ; un transfert
+        // n'a que References (rangé localement dans le fil d'origine).
+        if (props.replyMode === 'reply' || props.replyMode === 'reply-all' || props.replyMode === 'forward') {
+          threadHeaders.inReplyTo = props.replyMode === 'forward' ? '' : replyData.inReplyTo || ''
           threadHeaders.references = replyData.references || ''
         }
         const lead = props.initialText?.trim() ?? ''
@@ -1364,6 +1365,10 @@ const sendEmail = async () => {
     const payload = {
       inReplyTo: threadHeaders.inReplyTo || null,
       references: threadHeaders.references || null,
+      // Message d'origine marqué « répondu » / « transféré » une fois parti.
+      markOriginal: props.messageId && ['reply', 'reply-all', 'forward'].includes(props.replyMode)
+        ? { messageId: props.messageId, tag: props.replyMode === 'forward' ? 'passed' : 'replied' }
+        : null,
       from: fromAddress,
       to: splitEmails(form.to),
       cc: splitEmails(form.cc),
