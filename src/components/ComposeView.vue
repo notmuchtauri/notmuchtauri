@@ -600,6 +600,9 @@ const form = reactive({
 
 const editorSelection = ref<CopilotSelection | null>(null)
 
+/** `In-Reply-To` / `References` de la réponse, fournis par `notmuch reply`. */
+const threadHeaders = { inReplyTo: '', references: '' }
+
 // --- BARRE D'OUTILS : constantes ---
 const tbClass = (active: boolean) => [
   'inline-flex items-center justify-center gap-0.5 min-w-8 h-8 px-1.5 rounded text-sm text-gray-700 hover:bg-gray-200',
@@ -1141,6 +1144,11 @@ const init = async () => {
     })
 
         form.subject = replyData.subject || ''
+        // En-têtes de fil : la réponse rejoint la conversation (pas pour un transfert).
+        if (props.replyMode === 'reply' || props.replyMode === 'reply-all') {
+          threadHeaders.inReplyTo = replyData.inReplyTo || ''
+          threadHeaders.references = replyData.references || ''
+        }
         const lead = props.initialText?.trim() ?? ''
         if (!htmlMode.value) {
           form.body = `${lead}\n${replyData.body}`
@@ -1354,6 +1362,8 @@ const sendEmail = async () => {
     }
 
     const payload = {
+      inReplyTo: threadHeaders.inReplyTo || null,
+      references: threadHeaders.references || null,
       from: fromAddress,
       to: splitEmails(form.to),
       cc: splitEmails(form.cc),
