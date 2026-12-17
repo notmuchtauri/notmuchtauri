@@ -231,6 +231,7 @@ function openComposePrefilled(mailto: Mailto) {
 
 function onFolderSelected(path: string) {
   selectedListTag.value = null;
+  searchQuery.value = "";
   currentPath.value = path;
   currentPage.value=1
   search();
