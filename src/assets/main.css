@@ -25,3 +25,17 @@ body {
   padding: 0;
   overflow: hidden;
 }
+
+/*
+ * Focus clavier visible partout. Hors @layer : l'emporte sur les classes
+ * utilitaires « focus:outline-none ». N'apparaît qu'à la navigation au clavier.
+ */
+:is(button, a[href], summary, [tabindex]:not([tabindex="-1"]), [role="treeitem"], [role="tab"]):focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+@media (prefers-color-scheme: dark) {
+  :is(button, a[href], summary, [tabindex]:not([tabindex="-1"]), [role="treeitem"], [role="tab"]):focus-visible {
+    outline-color: #60a5fa;
+  }
+}

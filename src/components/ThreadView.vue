@@ -5,6 +5,14 @@
         <h2 class="flex-1 text-xl font-bold text-gray-800 dark:text-zinc-100">
           Sujet : {{ thread.roots[0]?.subject || 'Sans objet' }}
         </h2>
+        <div v-if="threadIndex === 0" class="shrink-0 flex items-center rounded-md border border-gray-200 dark:border-zinc-700 text-xs" role="group" aria-label="Taille du texte" data-text-size>
+          <button type="button" class="px-2 py-1 rounded-l-md text-gray-700 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 disabled:opacity-40"
+            title="Réduire le texte (Ctrl+−)" aria-label="Réduire le texte" :disabled="mailZoom <= MAIL_ZOOM_STEPS[0]" @click="stepMailZoom(-1)">A−</button>
+          <button type="button" class="px-1.5 py-1 tabular-nums text-gray-600 dark:text-zinc-400 hover:bg-gray-100 dark:hover:bg-zinc-800"
+            title="Taille normale (Ctrl+0)" aria-label="Taille de texte normale" @click="resetMailZoom">{{ Math.round(mailZoom * 100) }} %</button>
+          <button type="button" class="px-2 py-1 rounded-r-md text-gray-700 dark:text-zinc-300 hover:bg-gray-100 dark:hover:bg-zinc-800 disabled:opacity-40"
+            title="Agrandir le texte (Ctrl++)" aria-label="Agrandir le texte" :disabled="mailZoom >= MAIL_ZOOM_STEPS[MAIL_ZOOM_STEPS.length - 1]" @click="stepMailZoom(1)">A+</button>
+        </div>
         <button v-if="threadIndex === 0 && threadId" type="button" data-mute-toggle
           class="shrink-0 px-2 py-1 text-xs rounded-md border transition-colors disabled:opacity-60"
           :class="isMuted ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-900/30 dark:text-amber-300 dark:hover:bg-amber-900/50' : 'border-gray-200 text-gray-600 hover:bg-gray-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800'"
@@ -57,6 +65,7 @@ import ThreadSuggestions from './ThreadSuggestions.vue'
 import RtmTaskModal from './RtmTaskModal.vue'
 import IcsEventModal from './IcsEventModal.vue'
 import { invoke } from '@tauri-apps/api/core'
+import { MAIL_ZOOM_STEPS, mailZoom, resetMailZoom, stepMailZoom } from '../composables/useUiPrefs'
 
 const props  =defineProps({
   threads: {

@@ -203,11 +203,13 @@
         <!-- Contenu (HTML prioritaire, sinon Texte) -->
         <InvitationCard v-if="message.invitation" :invitation="message.invitation" :message-id="message.id"
           :tags="message.tags" @answered="onInvitationAnswered" />
-        <EmailHtml v-if="processedHtml" :html="processedHtml" :pref="config()?.html_dark_mode" />
+        <div :style="{ zoom: mailZoom }" data-mail-body>
+          <EmailHtml v-if="processedHtml" :html="processedHtml" :pref="config()?.html_dark_mode" />
 
-        <pre v-else-if="message.textBody"
-          class="whitespace-pre-wrap font-sans text-sm text-gray-800 dark:text-zinc-100">{{ message.textBody }}</pre>
-        <div v-else class="italic text-gray-500 text-sm dark:text-zinc-400">Ce message est vide.</div>
+          <pre v-else-if="message.textBody"
+            class="whitespace-pre-wrap font-sans text-sm text-gray-800 dark:text-zinc-100">{{ message.textBody }}</pre>
+          <div v-else class="italic text-gray-500 text-sm dark:text-zinc-400">Ce message est vide.</div>
+        </div>
 
         <!-- Traduction, sous l'original -->
         <div v-if="translating || translation || translationError" data-translation
@@ -352,6 +354,7 @@ import PdfViewerModal from './PdfViewerModal.vue'
 import InvitationCard from './InvitationCard.vue'
 import QuickReplies from './QuickReplies.vue'
 import EmailHtml from './EmailHtml.vue'
+import { mailZoom } from '../composables/useUiPrefs'
 
 const props = defineProps({
   message: {
