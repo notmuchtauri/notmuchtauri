@@ -203,7 +203,7 @@
         <!-- Contenu (HTML prioritaire, sinon Texte) -->
         <InvitationCard v-if="message.invitation" :invitation="message.invitation" :message-id="message.id"
           :tags="message.tags" @answered="onInvitationAnswered" />
-        <div v-if="processedHtml" class="email-body prose max-w-none text-sm" v-html="processedHtml"></div>
+        <EmailHtml v-if="processedHtml" :html="processedHtml" :pref="config()?.html_dark_mode" />
 
         <pre v-else-if="message.textBody"
           class="whitespace-pre-wrap font-sans text-sm text-gray-800 dark:text-zinc-100">{{ message.textBody }}</pre>
@@ -351,6 +351,7 @@ import IcsEventModal from './IcsEventModal.vue'
 import PdfViewerModal from './PdfViewerModal.vue'
 import InvitationCard from './InvitationCard.vue'
 import QuickReplies from './QuickReplies.vue'
+import EmailHtml from './EmailHtml.vue'
 
 const props = defineProps({
   message: {
@@ -672,7 +673,6 @@ onMounted(async () => {
   if (!props.message.htmlBody ) return
 
   let tempHtml = props.message.htmlBody
-  tempHtml =enforceTargetBlank(tempHtml);
 
   if ( props.message.inlineImages.length === 0)
   {
@@ -717,35 +717,6 @@ onMounted(async () => {
 })
 
 
-/**
- * Analyse une chaîne HTML, trouve tous les liens <a href="..."> 
- * et s'assure qu'ils ont target="_blank" et rel="noopener noreferrer"
- */
-function enforceTargetBlank(htmlString: string): string {
-  if (!htmlString) return '';
-
-  // 1. Convertir la chaîne en un objet DOM virtuel
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(htmlString, 'text/html');
-
-  // 2. Récupérer toutes les balises <a>
-  const links = doc.querySelectorAll('a');
-
-  // 3. Boucler sur chaque lien
-  links.forEach(link => {
-    // On s'assure que c'est un vrai lien avec un href (certaines balises <a> sont juste des ancres internes)
-    if (link.hasAttribute('href')) {
-      // Force l'ouverture dans une nouvelle fenêtre/le navigateur par défaut
-      link.setAttribute('target', '_blank');
-      
-      // TRÈS IMPORTANT pour la sécurité : empêche le site de destination 
-      // d'exécuter du JS dans la fenêtre de votre application Tauri
-      link.setAttribute('rel', 'noopener noreferrer');
-    }
-  });
-  // 4. Retourner le HTML modifié (on prend le contenu du body)
-  return doc.body.innerHTML;
-}
 
 // Formater la date proprement
 const formattedDate = computed(() => {
@@ -801,27 +772,3 @@ const convertToEvent = (message: MessageDto) => {
   isEventModalOpen.value = true
 }
 </script>
-
-<style scoped>
-/* 
-  Si vous n'utilisez pas @tailwindcss/typography (plugin "prose"), 
-  ajoutez des styles basiques ici pour l'affichage brut de l'email HTML.
-*/
-:deep(.email-body a) {
-  color: #2563eb;
-  text-decoration: underline;
-}
-
-:deep(.email-body blockquote) {
-  border-left: 4px solid #e5e7eb;
-  padding-left: 1rem;
-  color: #4b5563;
-  margin-left: 0;
-  margin-right: 0;
-}
-
-:deep(.email-body img) {
-  max-width: 100%;
-  height: auto;
-}
-</style>
