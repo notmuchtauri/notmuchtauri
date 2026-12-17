@@ -67,13 +67,12 @@ impl FolderScanner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
+    use crate::test_support::{isolated_home, IsolatedHome};
 
-    fn temp_tree(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("notmuchtauri-scan-{}-{}", name, std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
+    /// Fresh directory, under the environment lock: another test may point
+    /// TMPDIR at its own folder and delete it afterwards.
+    fn temp_tree(name: &str) -> IsolatedHome {
+        isolated_home(&format!("scan-{name}"))
     }
 
     fn maildir(path: &Path) {
@@ -84,7 +83,8 @@ mod tests {
 
     #[test]
     fn is_maildir_requires_cur_new_and_tmp() {
-        let d = temp_tree("ismaildir");
+        let env = temp_tree("ismaildir");
+        let d = env.dir.clone();
         assert!(!FolderScanner::is_maildir(&d));
         fs::create_dir_all(d.join("cur")).unwrap();
         fs::create_dir_all(d.join("new")).unwrap();
@@ -95,7 +95,8 @@ mod tests {
 
     #[test]
     fn scan_builds_tree_and_skips_hidden_dirs() {
-        let d = temp_tree("scan");
+        let env = temp_tree("scan");
+        let d = env.dir.clone();
         maildir(&d.join("Work/INBOX"));
         maildir(&d.join("Work/Sent"));
         maildir(&d.join("Perso"));
