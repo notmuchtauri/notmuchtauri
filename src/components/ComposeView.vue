@@ -135,12 +135,24 @@
 
         <div v-if="editor" class="flex items-center space-x-3 ml-2">
 
-                                <select v-if="editor && !props.isHtml && config?.lthostport && config?.lthostport !==''" v-model="spellLanguage" class="text-xs border border-gray-300 rounded p-1 dark:border-zinc-700">
+          <div role="radiogroup" aria-label="Format du message" data-format-toggle
+            class="inline-flex rounded-md border border-gray-300 overflow-hidden text-xs dark:border-zinc-700">
+            <button type="button" role="radio" :aria-checked="htmlMode" title="Message mis en forme (HTML)"
+              class="px-2 py-1 transition-colors"
+              :class="htmlMode ? 'bg-blue-600 text-white' : 'text-gray-600 hover:bg-gray-100 dark:text-zinc-400 dark:hover:bg-zinc-800'"
+              @click="setFormat(true)">HTML</button>
+            <button type="button" role="radio" :aria-checked="!htmlMode" title="Texte brut, sans mise en forme"
+              class="px-2 py-1 border-l border-gray-300 transition-colors dark:border-zinc-700"
+              :class="!htmlMode ? 'bg-blue-600 text-white' : 'text-gray-600 hover:bg-gray-100 dark:text-zinc-400 dark:hover:bg-zinc-800'"
+              @click="setFormat(false)">Texte</button>
+          </div>
+
+                                <select v-if="editor && !htmlMode && config?.lthostport && config?.lthostport !==''" v-model="spellLanguage" class="text-xs border border-gray-300 rounded p-1 dark:border-zinc-700">
               <option value="fr">Français</option>
               <option value="en-US">English</option>
             </select>
 
-            <button v-if="editor && !props.isHtml && config?.lthostport && config?.lthostport !==''" @click="checkSpelling" :disabled="isCheckingSpelling || !props.config?.lthostport"
+            <button v-if="editor && !htmlMode && config?.lthostport && config?.lthostport !==''" @click="checkSpelling" :disabled="isCheckingSpelling || !props.config?.lthostport"
               class="px-3 py-1.5 text-sm bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-md transition-colors dark:bg-blue-900/30 dark:text-blue-300 dark:hover:bg-blue-900/50">
               {{ isCheckingSpelling ? 'Vérification...' : "Vérifier l'orthographe" }}
             </button>
@@ -197,7 +209,7 @@
         <div class="flex-1 border border-gray-300 rounded-md overflow-hidden bg-white flex flex-col dark:border-zinc-700 dark:bg-zinc-900">
 
           <!-- Barre d'outils Tiptap (Masquée si isHtml est faux) -->
-          <div v-if="props.isHtml && editor" role="toolbar" aria-label="Mise en forme" data-compose-toolbar
+          <div v-if="htmlMode && editor" role="toolbar" aria-label="Mise en forme" data-compose-toolbar
             class="relative flex flex-wrap items-center gap-0.5 p-1.5 border-b border-gray-200 bg-gray-50 flex-shrink-0 z-20 dark:border-zinc-800 dark:bg-zinc-800/50">
             <button type="button" :class="tbClass(false)" title="Annuler (Ctrl+Z)" aria-label="Annuler"
               :disabled="!editor.can().undo()" @click="editor.chain().focus().undo().run()">
@@ -312,7 +324,7 @@
 
             <!-- Zone d'édition Tiptap (Étirée aux 4 coins via absolute inset-0) -->
             <editor-content :editor="editor" class="absolute inset-0 overflow-y-auto outline-none tiptap-container"
-              :class="{ 'is-plain-text': !props.isHtml }" />
+              :class="{ 'is-plain-text': !htmlMode }" />
 
             <!-- Calques des erreurs LT (Étirés aussi) -->
             <div class="absolute inset-0 pointer-events-none overflow-hidden z-10">
@@ -367,7 +379,7 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted, onUnmounted, nextTick } from 'vue'
 import { invoke } from '@tauri-apps/api/core' // Tauri v2
-import { open } from '@tauri-apps/plugin-dialog' // API native pour ouvrir l'explorateur de fichiers
+import { open, ask } from '@tauri-apps/plugin-dialog' // API native pour ouvrir l'explorateur de fichiers
 import { defaultDialogDir } from '../utils/dialogDir'
 import { sanitizeQuotedHtml } from '../utils/emailHtml'
 
@@ -405,6 +417,20 @@ const props = defineProps<{
   prefill?: { to: string; subject: string; body: string }
 }>()
 
+
+// --- FORMAT DU MESSAGE (HTML ou texte brut) ---
+// Un nouveau message reprend le dernier format choisi pour un nouveau message ;
+// une réponse suit le format du message d'origine. Modifiable à tout moment.
+const FORMAT_KEY = 'compose.format'
+const storedFormat = (): 'html' | 'text' | null => {
+  try {
+    const v = localStorage.getItem(FORMAT_KEY)
+    return v === 'html' || v === 'text' ? v : null
+  } catch {
+    return null
+  }
+}
+const htmlMode = ref(props.replyMode === 'new' ? storedFormat() !== 'text' : props.isHtml)
 
 const emit = defineEmits<{
   (e: 'close', id: string): void
@@ -640,8 +666,8 @@ const LinkShortcut = Extension.create({
   addKeyboardShortcuts() {
     return {
       'Mod-k': () => {
-        if (props.isHtml) openLinkPopover()
-        return props.isHtml
+        if (htmlMode.value) openLinkPopover()
+        return htmlMode.value
       },
     }
   },
@@ -724,7 +750,7 @@ const adoptQuotedImages = async (html: string, message: MessageDto | null): Prom
 }
 
 const addInlineImages = (files: File[], pos?: number): boolean => {
-  if (!props.isHtml || !editor.value) return false
+  if (!htmlMode.value || !editor.value) return false
   const images = files.filter(f => f.type.startsWith('image/'))
   if (!images.length) return false
   imageError.value = ''
@@ -828,6 +854,109 @@ const removeLink = () => {
   closeLinkPopover()
 }
 
+/**
+ * Texte brut d'un HTML d'éditeur : une ligne par paragraphe (comme le mode texte),
+ * listes en « - » / « 1. », citations préfixées par « > », liens « texte <url> ».
+ */
+const htmlToPlainLines = (html: string): string[] => {
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html')
+  const inline = (node: Node): string => {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
+    if (!(node instanceof HTMLElement)) return ''
+    if (node.tagName === 'BR') return '\n'
+    if (node.tagName === 'IMG') return node.getAttribute('alt') ? `[${node.getAttribute('alt')}]` : ''
+    const inner = [...node.childNodes].map(inline).join('')
+    if (node.tagName === 'A') {
+      const target = (node.getAttribute('href') ?? '').replace(/^mailto:/i, '')
+      if (!target || inner.trim() === target) return inner || target
+      return inner.trim() ? `${inner} <${target}>` : target
+    }
+    return inner
+  }
+  const blocks = (parent: Element): string[] => {
+    const lines: string[] = []
+    let pending = ''
+    const flush = () => {
+      if (pending) lines.push(...pending.split('\n'))
+      pending = ''
+    }
+    for (const child of parent.childNodes) {
+      const tag = child instanceof HTMLElement ? child.tagName : ''
+      if (tag === 'UL' || tag === 'OL') {
+        flush()
+        let n = 1
+        for (const li of (child as HTMLElement).children) {
+          const marker = tag === 'OL' ? `${n++}. ` : '- '
+          const inner = blocks(li)
+          inner.forEach((line, i) => lines.push((i === 0 ? marker : ' '.repeat(marker.length)) + line))
+        }
+      } else if (tag === 'BLOCKQUOTE') {
+        flush()
+        lines.push(...blocks(child as HTMLElement).map(line => (line ? `> ${line}` : '>')))
+      } else if (/^(P|H[1-6]|DIV|LI|PRE)$/.test(tag)) {
+        flush()
+        lines.push(...blocks(child as HTMLElement))
+        if (!(child as HTMLElement).childNodes.length) lines.push('')
+      } else if (tag === 'HR') {
+        flush()
+        lines.push('---')
+      } else {
+        pending += inline(child)
+      }
+    }
+    flush()
+    return lines
+  }
+  return blocks(doc.body)
+}
+
+const plainLinesToHtml = (lines: string[]): string =>
+  lines.map(line => (line ? `<p>${escapeHtml(line)}</p>` : '<p></p>')).join('')
+
+/** Vrai si passer en texte brut perd quelque chose (mise en forme, images, structure). */
+const hasRichContent = (): boolean => {
+  let rich = false
+  editor.value?.state.doc.descendants(node => {
+    if (rich) return false
+    if (!['doc', 'paragraph', 'text', 'hardBreak'].includes(node.type.name)) rich = true
+    else if (node.attrs.textAlign) rich = true
+    else if (node.marks.some(m => m.type.name !== 'link')) rich = true
+    return !rich
+  })
+  return rich
+}
+
+/** HTML laissé en passant en texte : restauré tel quel si le texte n'a pas changé. */
+let htmlSnapshot: { html: string, text: string } | null = null
+
+const setFormat = async (html: boolean) => {
+  if (!editor.value || html === htmlMode.value) return
+  if (props.replyMode === 'new') {
+    try { localStorage.setItem(FORMAT_KEY, html ? 'html' : 'text') } catch { /* stockage indisponible */ }
+  }
+  closeToolbarMenus()
+  spellingMatches.value = []
+  errorOverlays.value = []
+  if (html) {
+    htmlMode.value = true
+    if (htmlSnapshot && htmlSnapshot.text === form.body) editor.value.commands.setContent(htmlSnapshot.html)
+    htmlSnapshot = null
+    form.body = editor.value.getHTML()
+    return
+  }
+  if (hasRichContent()) {
+    const ok = await ask('La mise en forme et les images seront perdues en texte brut. Continuer ?', {
+      title: 'Passer en texte brut', kind: 'warning', okLabel: 'Passer en texte', cancelLabel: 'Annuler',
+    })
+    if (!ok) return
+  }
+  const previous = editor.value.getHTML()
+  htmlMode.value = false
+  editor.value.commands.setContent(plainLinesToHtml(htmlToPlainLines(previous)))
+  form.body = editor.value.getText({ blockSeparator: '\n' })
+  htmlSnapshot = { html: previous, text: form.body }
+}
+
 const closeToolbarMenus = () => {
   colorMenuOpen.value = false
   linkPopover.show = false
@@ -864,7 +993,7 @@ const editor = useEditor({
   },
   onUpdate: ({ editor }) => {
     // Synchronisation avec la variable form.body
-    form.body = props.isHtml ? editor.getHTML() : editor.getText()
+    form.body = htmlMode.value ? editor.getHTML() : editor.getText({ blockSeparator: '\n' })
 
     // Si l'utilisateur tape du texte, on efface les erreurs pour éviter les décalages
     if (spellingMatches.value.length > 0) {
@@ -932,11 +1061,9 @@ const init = async () => {
 
 
     form.subject = props.message?.subject || ''
-    if (!props.isHtml) {
-      form.body = `${props.message?.textBody}`
-      if (editor.value) {
-        editor.value.commands.setContent(escapeHtml(props.message?.textBody ?? ''))
-      }
+    if (!htmlMode.value) {
+      form.body = props.message?.textBody ?? ''
+      editor.value?.commands.setContent(plainLinesToHtml(form.body.split('\n')))
     } else {
       form.body = await adoptQuotedImages(sanitizeQuotedHtml(props.message?.htmlBody || ''), props.message)
       if (editor.value) {
@@ -975,7 +1102,7 @@ const init = async () => {
           is_read: false,
           has_attachments: false
         }
-        if (props.message !== null && props.isHtml) {
+        if (props.message !== null && htmlMode.value) {
           mess = {
             id: props.message.id,
             subject: props.message.subject,
@@ -1015,11 +1142,9 @@ const init = async () => {
 
         form.subject = replyData.subject || ''
         const lead = props.initialText?.trim() ?? ''
-        if (!props.isHtml) {
+        if (!htmlMode.value) {
           form.body = `${lead}\n${replyData.body}`
-          if (editor.value) {
-            editor.value.commands.insertContent(`${escapeHtml(lead)}\n${escapeHtml(replyData.body)} `)
-          }
+          editor.value?.commands.setContent(plainLinesToHtml(form.body.split('\n')))
         } else {
           const leadHtml = lead
             ? lead.split(/\n{2,}/).map(p => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')
@@ -1217,7 +1342,7 @@ const sendEmail = async () => {
 
     let finalBody = form.body;
     let inlineImagePayload: { cid: string, mimeType: string, fileName: string, data: string }[] = [];
-    if (props.isHtml) {
+    if (htmlMode.value) {
       const prepared = prepareHtmlForSending(form.body);
       finalBody = prepared.html;
       inlineImagePayload = await Promise.all(prepared.images.map(async img => ({
@@ -1235,7 +1360,7 @@ const sendEmail = async () => {
       bcc: splitEmails(form.bcc),
       subject: form.subject,
       body: finalBody,
-      isHtml: props.isHtml,
+      isHtml: htmlMode.value,
       attachments: attachmentPayload,
       inlineImages: inlineImagePayload,
       account: form.account,
@@ -1289,11 +1414,6 @@ const spellMenu = ref({
   match: null as LTMatch | null
 })
 
-// Conversion du texte brut en HTML pour l'initialisation de Tiptap
-let initialContent = form.body
-if (!props.isHtml && initialContent) {
-  initialContent = initialContent.split('\n').map(line => `<p>${line}</p>`).join('')
-}
 
 
 // --- 2. GESTION DES OFFSETS PROSEMIRROR ---
@@ -1542,9 +1662,16 @@ onUnmounted(() => {
 /* Style TEXTE BRUT (si isHtml est faux) */
 .is-plain-text :deep(.ProseMirror) {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  font-size: 10px;
+  font-size: 13px;
+  line-height: 1.5;
   color: #374151;
   /* gray-700 */
+}
+
+@media (prefers-color-scheme: dark) {
+  .is-plain-text :deep(.ProseMirror) {
+    color: #d4d4d8; /* zinc-300 */
+  }
 }
 
 /* 
@@ -1572,5 +1699,7 @@ onUnmounted(() => {
 /* Retire les marges de paragraphe en mode texte brut pour simuler un textarea */
 .is-plain-text :deep(.ProseMirror p) {
   margin-bottom: 0;
+  font-size: inherit;
+  line-height: inherit;
 }
 </style>
