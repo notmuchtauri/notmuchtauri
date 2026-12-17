@@ -602,6 +602,7 @@ const ALIGNMENTS = [
 // À l'envoi, chaque image devient une partie `cid:` d'un multipart/related.
 const INLINE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 const MAX_INLINE_IMAGE_BYTES = 5 * 1024 * 1024
+const MAX_INLINE_TOTAL_BYTES = 20 * 1024 * 1024
 interface InlineImage { blob: Blob, url: string, name: string, cid: string }
 const inlineImages = new Map<string, InlineImage>()
 const imageError = ref('')
@@ -632,7 +633,7 @@ const InlineImageNode = Image.extend({
       },
     }]
   },
-}).configure({ inline: false, allowBase64: false })
+}).configure({ inline: true, allowBase64: false })
 
 const LinkShortcut = Extension.create({
   name: 'linkShortcut',
@@ -646,6 +647,82 @@ const LinkShortcut = Extension.create({
   },
 })
 
+/** Raison du refus d'une image (format, taille, total du message), ou null. */
+const refuseInlineImage = (type: string, size: number, name: string): string | null => {
+  if (!INLINE_IMAGE_TYPES.includes(type.toLowerCase())) {
+    return `Format d'image non pris en charge : ${name || type} (PNG, JPEG, GIF ou WebP).`
+  }
+  if (size > MAX_INLINE_IMAGE_BYTES) return `Image trop volumineuse : ${name || 'image'} (5 Mo maximum).`
+  let total = size
+  inlineImages.forEach(img => { total += img.blob.size })
+  if (total > MAX_INLINE_TOTAL_BYTES) return `Images trop volumineuses : 20 Mo maximum au total (${name || 'image'}).`
+  return null
+}
+
+const registerInlineImage = (blob: Blob, fileName: string) => {
+  const id = crypto.randomUUID()
+  const name = fileName || `image.${blob.type.split('/')[1] || 'png'}`
+  const img = { blob, url: URL.createObjectURL(blob), name, cid: `img-${id}@notmuchtauri` }
+  inlineImages.set(id, img)
+  return { id, ...img }
+}
+
+/** Content-ID comparable : sans chevrons, décodé (RFC 2392), en minuscules. */
+const normalizeCid = (cid: string): string => {
+  let value = cid.trim().replace(/^<|>$/g, '')
+  try {
+    value = decodeURIComponent(value)
+  } catch {
+    // CID mal encodé : comparé tel quel.
+  }
+  return value.toLowerCase()
+}
+
+/**
+ * Reprend dans le HTML cité (réponse, transfert, modifier) les images `cid:` du
+ * message d'origine : leurs octets sont lus dans la partie MIME correspondante et
+ * enregistrés comme des images inline de ce brouillon (nouveau CID à l'envoi).
+ * Les images distantes et les `cid:` sans partie restent ignorés par l'éditeur.
+ */
+const adoptQuotedImages = async (html: string, message: MessageDto | null): Promise<string> => {
+  const parts = (message?.inlineImages ?? []).filter(p => p.contentId)
+  if (!message || !parts.length || !/cid:/i.test(html)) return html
+  const byCid = new Map(parts.map(p => [normalizeCid(p.contentId!), p]))
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html')
+  const adopted = new Map<number, { id: string, url: string, name: string } | null>()
+  for (const imgEl of doc.querySelectorAll('img')) {
+    const src = imgEl.getAttribute('src') || ''
+    const part = /^cid:/i.test(src) ? byCid.get(normalizeCid(src.slice(4))) : undefined
+    if (!part) continue
+    if (!adopted.has(part.partId)) {
+      let img: { id: string, url: string, name: string } | null = null
+      try {
+        if (INLINE_IMAGE_TYPES.includes(part.contentType.toLowerCase())) {
+          const bytes = await invoke<ArrayBuffer>('get_message_part_bytes', { messageId: message.id, partId: part.partId })
+          if (!refuseInlineImage(part.contentType, bytes.byteLength, part.filename)) {
+            img = registerInlineImage(new Blob([bytes], { type: part.contentType.toLowerCase() }), part.filename)
+          }
+        }
+      } catch (error) {
+        console.error(`Image citée illisible (partie ${part.partId})`, error)
+      }
+      adopted.set(part.partId, img)
+    }
+    const img = adopted.get(part.partId)
+    if (!img) continue
+    imgEl.setAttribute('src', img.url)
+    imgEl.setAttribute('data-inline-id', img.id)
+    if (!imgEl.getAttribute('alt')) imgEl.setAttribute('alt', img.name)
+  }
+  const skipped = [...adopted.values()].filter(v => !v).length
+  if (skipped) {
+    imageError.value = skipped === 1
+      ? '1 image du message d\'origine n\'a pas été reprise (format ou taille).'
+      : `${skipped} images du message d'origine n'ont pas été reprises (format ou taille).`
+  }
+  return doc.body.innerHTML
+}
+
 const addInlineImages = (files: File[], pos?: number): boolean => {
   if (!props.isHtml || !editor.value) return false
   const images = files.filter(f => f.type.startsWith('image/'))
@@ -653,19 +730,13 @@ const addInlineImages = (files: File[], pos?: number): boolean => {
   imageError.value = ''
   const nodes = []
   for (const file of images) {
-    if (!INLINE_IMAGE_TYPES.includes(file.type)) {
-      imageError.value = `Format d'image non pris en charge : ${file.name || file.type} (PNG, JPEG, GIF ou WebP).`
+    const refused = refuseInlineImage(file.type, file.size, file.name)
+    if (refused) {
+      imageError.value = refused
       continue
     }
-    if (file.size > MAX_INLINE_IMAGE_BYTES) {
-      imageError.value = `Image trop volumineuse : ${file.name || 'image'} (5 Mo maximum).`
-      continue
-    }
-    const id = crypto.randomUUID()
-    const name = file.name || `image.${file.type.split('/')[1]}`
-    const img = { blob: file, url: URL.createObjectURL(file), name, cid: `img-${id}@notmuchtauri` }
-    inlineImages.set(id, img)
-    nodes.push({ type: 'image', attrs: { src: img.url, alt: name, inlineId: id } })
+    const img = registerInlineImage(file, file.name)
+    nodes.push({ type: 'image', attrs: { src: img.url, alt: img.name, inlineId: img.id } })
   }
   if (nodes.length) {
     const chain = editor.value.chain().focus()
@@ -867,7 +938,7 @@ const init = async () => {
         editor.value.commands.setContent(escapeHtml(props.message?.textBody ?? ''))
       }
     } else {
-      form.body = sanitizeQuotedHtml(props.message?.htmlBody || '')
+      form.body = await adoptQuotedImages(sanitizeQuotedHtml(props.message?.htmlBody || ''), props.message)
       if (editor.value) {
         editor.value.commands.setContent(form.body)
       }
@@ -953,7 +1024,7 @@ const init = async () => {
           const leadHtml = lead
             ? lead.split(/\n{2,}/).map(p => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')
             : '<p></p>'
-          form.body = leadHtml + sanitizeQuotedHtml(replyData.bodyhtml)
+          form.body = leadHtml + await adoptQuotedImages(sanitizeQuotedHtml(replyData.bodyhtml), props.message)
           if (editor.value) {
             editor.value.commands.setContent(form.body)
           }
@@ -1109,7 +1180,8 @@ const prepareHtmlForSending = (rawHtml: string): { html: string, images: InlineI
     imgEl.setAttribute('src', `cid:${img.cid}`);
     imgEl.removeAttribute('data-inline-id');
     if (!imgEl.getAttribute('alt')) imgEl.setAttribute('alt', img.name);
-    imgEl.setAttribute('style', 'max-width:100%;height:auto;');
+    (imgEl as HTMLElement).style.maxWidth = '100%';
+    if (!imgEl.getAttribute('height')) (imgEl as HTMLElement).style.height = 'auto';
     if (!images.includes(img)) images.push(img);
   });
 
@@ -1455,9 +1527,9 @@ onUnmounted(() => {
   cursor: text;
 }
 :deep(.ProseMirror img) {
+  display: inline;
   max-width: 100%;
   height: auto;
-  margin: 0.25rem 0;
 }
 :deep(.ProseMirror img.ProseMirror-selectednode) {
   outline: 2px solid #3b82f6;
