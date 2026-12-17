@@ -8,7 +8,8 @@ import MailingLists from "./components/MailingLists.vue";
 import NaturalSearch from "./components/NaturalSearch.vue";
 import OutboxView from "./components/OutboxView.vue";
 import { useKeyboardShortcuts } from "./composables/useKeyboardShortcuts";
-import { useThreadPreviews } from "./composables/useThreadPreviews";
+import { useHoverPreview } from "./composables/useHoverPreview";
+import ThreadHoverPreview from "./components/ThreadHoverPreview.vue";
 import { visibleTags } from "./utils/listTags";
 import MailDetail from "./components/MailDetail.vue";
 import FolderTree from "./components/FolderTree.vue";
@@ -706,7 +707,7 @@ useKeyboardShortcuts({
 
 // Référence vers le conteneur scrollable
 const messageListRef = ref<HTMLElement | null>(null);
-const { preview: threadPreview, vPreview } = useThreadPreviews(() => messageListRef.value);
+const { hoverPreview, enter: enterRow, leave: leaveRow, WIDTH: hoverPreviewWidth } = useHoverPreview();
 
 // Fonction pour recentrer sur le message sélectionné
 async function scrollToSelectedMessage() {
@@ -913,7 +914,9 @@ async function scrollToSelectedMessage() {
 
         <ul v-else class="divide-y divide-gray-100 dark:divide-zinc-800">
           <li v-for="(msg, index) in messages" :key="msg.id"
-           :data-id="msg.id" v-preview="msg" :data-open="msg.id === openThreadId || undefined"
+           :data-id="msg.id" :data-open="msg.id === openThreadId || undefined"
+           @mouseenter="enterRow(msg, $event.currentTarget)" @mouseleave="leaveRow()"
+           :aria-describedby="hoverPreview.visible && hoverPreview.msg?.id === msg.id ? 'thread-hover-preview' : undefined"
           @click="handleRowClick($event, msg, index)"
             @dblclick="selectMessage(msg.id)"
             class="relative p-4 pl-6 cursor-pointer transition-colors border-l-4 group select-none" :class="[
@@ -963,9 +966,6 @@ async function scrollToSelectedMessage() {
               </span>
             </div>
 
-            <div v-if="threadPreview(msg)" class="text-xs truncate mt-1 text-gray-600 dark:text-zinc-400" data-preview>
-              {{ threadPreview(msg) }}
-            </div>
           </li>
         </ul>
 
@@ -1080,6 +1080,7 @@ async function scrollToSelectedMessage() {
 
     </main>
     <ShortcutsHelp v-if="showShortcutsHelp" @close="showShortcutsHelp = false" />
+    <ThreadHoverPreview :state="hoverPreview" :width="hoverPreviewWidth" />
 
   </div>
 </template>
