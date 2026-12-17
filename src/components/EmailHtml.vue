@@ -1,0 +1,70 @@
+<template>
+  <div data-email-html :data-mode="mode">
+    <div v-if="appDark" class="flex justify-end mb-1">
+      <button type="button" data-email-mode-toggle
+        class="px-2 py-0.5 text-xs rounded-md border border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+        :title="mode === 'light' ? 'Afficher ce message aux couleurs du thème sombre' : 'Afficher ce message sur fond clair, comme son auteur l\'a prévu'"
+        @click="override = mode === 'light' ? 'dark' : 'light'">
+        {{ mode === 'light' ? '🌙 Thème sombre' : '☀️ Fond clair' }}
+      </button>
+    </div>
+    <div ref="host"></div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { hasOwnColors, sanitizeEmailHtml } from '../utils/emailHtml'
+
+const props = defineProps<{ html: string }>()
+
+// Le thème de l'application suit celui du système (classes `dark:` de Tailwind).
+const media = window.matchMedia('(prefers-color-scheme: dark)')
+const appDark = ref(media.matches)
+const onSchemeChange = (e: MediaQueryListEvent) => { appDark.value = e.matches }
+
+const clean = computed(() => sanitizeEmailHtml(props.html))
+const styled = computed(() => hasOwnColors(clean.value))
+const override = ref<'light' | 'dark' | null>(null)
+
+// Clair : le message tel que son auteur l'a conçu, sur fond blanc.
+// Sombre : un message sans couleurs propres, aux couleurs du thème.
+const mode = computed<'light' | 'dark'>(() =>
+  !appDark.value ? 'light' : override.value ?? (styled.value ? 'light' : 'dark'))
+
+const BASE_CSS = `
+:host { display: block; }
+.root { font: 14px/1.6 Inter, system-ui, sans-serif; overflow-wrap: anywhere; overflow-x: auto; }
+.root.light { background: #ffffff; color: #111827; }
+.root.card { padding: 12px 16px; border-radius: 8px; }
+.root.dark { background: transparent; color: #e4e4e7; }
+/* :where() annule la spécificité : les styles du message gardent la main. */
+:where(.root) img { max-width: 100%; height: auto; }
+:where(.root) table { max-width: 100%; }
+:where(.root) pre { white-space: pre-wrap; }
+:where(.root) blockquote { border-left: 4px solid #d1d5db; margin: 0.5em 0; padding-left: 1em; color: #4b5563; }
+:where(.root.light) a { color: #1d4ed8; }
+:where(.root.dark) a { color: #93c5fd; }
+:where(.root.dark) blockquote { border-left-color: #52525b; color: #a1a1aa; }
+`
+
+const host = ref<HTMLDivElement | null>(null)
+let shadow: ShadowRoot | null = null
+
+function render() {
+  if (!shadow) return
+  // En thème sombre, un message clair est posé sur une carte pour ne pas toucher les bords.
+  const classes = ['root', mode.value, appDark.value && mode.value === 'light' ? 'card' : ''].join(' ')
+  shadow.innerHTML = `<style>${BASE_CSS}</style><div class="${classes}">${clean.value}</div>`
+}
+
+onMounted(() => {
+  media.addEventListener('change', onSchemeChange)
+  if (host.value) shadow = host.value.attachShadow({ mode: 'open' })
+  render()
+})
+onBeforeUnmount(() => media.removeEventListener('change', onSchemeChange))
+
+watch([clean, mode, appDark], render)
+watch(() => props.html, () => { override.value = null })
+</script>
