@@ -8,6 +8,8 @@ import MailingLists from "./components/MailingLists.vue";
 import NaturalSearch from "./components/NaturalSearch.vue";
 import OutboxView from "./components/OutboxView.vue";
 import { useKeyboardShortcuts } from "./composables/useKeyboardShortcuts";
+import { useThreadPreviews } from "./composables/useThreadPreviews";
+import { visibleTags } from "./utils/listTags";
 import MailDetail from "./components/MailDetail.vue";
 import FolderTree from "./components/FolderTree.vue";
 import ComposeView from './components/ComposeView.vue';
@@ -301,33 +303,52 @@ interface Tab {
   summaryThreads?: Message[]
   /** Nouveau message pré-rempli (ex. désinscription d'une liste). */
   prefill?: Mailto
+  /** Onglet d'aperçu : réutilisé par le prochain clic simple dans la liste. */
+  preview?: boolean
 }
 
 const openTabs = ref<Tab[]>([]);
 const activeTabId = ref<string | null>(null);
 
-function openThread(id: string) {
-  // Check if already open
+/**
+ * Ouvre un fil. `preview` (clic simple) : l'onglet d'aperçu est réutilisé.
+ * Sinon (double-clic, Entrée) : onglet permanent ; un aperçu du même fil le devient.
+ */
+function openThread(id: string, preview = false) {
+  const title = messages.value.find(m => m.id === id)?.subject?.trim() || 'Sans objet';
   const existing = openTabs.value.find(t => t.type === 'VIEW' && t.threadId === id);
   if (existing) {
+    if (!preview) existing.preview = false;
     activeTabId.value = existing.id;
     return;
   }
-
+  const previewTab = preview ? openTabs.value.find(t => t.type === 'VIEW' && t.preview) : undefined;
+  if (previewTab) {
+    threadsByTab.delete(previewTab.id);
+    previewTab.threadId = id;
+    previewTab.title = title;
+    activeTabId.value = previewTab.id;
+    return;
+  }
   const newId = crypto.randomUUID();
   openTabs.value.push({
     id: newId,
     type: 'VIEW',
     replyMode: 'none',
-    title: `Thread ${id.substring(id.length-9>=0?id.length-9:0, id.length-1)}`,
+    title,
     threadId: id,
     isHtml: true,
-    message: null
+    message: null,
+    preview,
   });
   activeTabId.value = newId;
 }
 
-
+/** Fil affiché dans l'onglet actif, mis en évidence dans la liste. */
+const openThreadId = computed(() => {
+  const tab = openTabs.value.find(t => t.id === activeTabId.value);
+  return tab?.type === 'VIEW' ? tab.threadId ?? null : null;
+});
 
 const openReply = (message: MessageDto, subject: string, replyMode: 'reply' | 'reply-all' | 'forward' | 'editasnew'| 'new' | 'none',
   initialText?: string
@@ -422,6 +443,7 @@ const handleRowClick = (event: MouseEvent, msg: any, index: number) => {
 
     // On met à jour l'ID du message à lire dans le volet 3
     selectedMessageId.value = msg.id;
+    openThread(msg.id, true);
   }
 
   // On remplace le Set pour déclencher la réactivité Vue
@@ -677,6 +699,7 @@ useKeyboardShortcuts({
 
 // Référence vers le conteneur scrollable
 const messageListRef = ref<HTMLElement | null>(null);
+const { preview: threadPreview, vPreview } = useThreadPreviews(() => messageListRef.value);
 
 // Fonction pour recentrer sur le message sélectionné
 async function scrollToSelectedMessage() {
@@ -875,13 +898,17 @@ async function scrollToSelectedMessage() {
 
         <ul v-else class="divide-y divide-gray-100 dark:divide-zinc-800">
           <li v-for="(msg, index) in messages" :key="msg.id"
-           :data-id="msg.id"
+           :data-id="msg.id" v-preview="msg" :data-open="msg.id === openThreadId || undefined"
           @click="handleRowClick($event, msg, index)"
             @dblclick="selectMessage(msg.id)"
             class="relative p-4 pl-6 cursor-pointer transition-colors border-l-4 group select-none" :class="[
               // 1. STYLE SÉLECTIONNÉ
               selectedIds.has(msg.id)
                 ? 'bg-blue-100 dark:bg-blue-900/40 border-blue-500'
+
+                // 1 bis. FIL OUVERT DANS L'ONGLET ACTIF
+                : msg.id === openThreadId
+                  ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-500 hover:bg-blue-100 dark:hover:bg-blue-900/40'
 
                 // 2. STYLE NON LU
                 : msg.tags.includes('unread')
@@ -897,11 +924,13 @@ async function scrollToSelectedMessage() {
             <div class="flex justify-between items-start mb-1 gap-2">
               <div class="truncate text-sm flex-1"
                 :class="msg.tags.includes('unread') ? 'font-bold text-gray-900 dark:text-zinc-100' : 'font-normal text-gray-700 dark:text-zinc-300'">
+                <span v-if="msg.tags.includes('flagged')" class="mr-1 text-amber-500" title="Suivi" aria-label="Suivi">★</span>
                 <span v-if="msg.tags.includes('muted')" class="mr-1" title="Fil en sourdine" aria-label="En sourdine">🔕</span>{{ msg.subject }}
               </div>
 
-              <div class="text-xs whitespace-nowrap"
+              <div class="text-xs whitespace-nowrap flex items-center gap-1"
                 :class="msg.tags.includes('unread') ? 'text-blue-600 dark:text-blue-400 font-semibold' : 'text-gray-600 dark:text-zinc-400'">
+                <span v-if="msg.has_attachments" title="Pièces jointes" aria-label="Pièces jointes" data-attachment-icon>📎</span>
                 {{ msg.date }}
               </div>
             </div>
@@ -909,6 +938,18 @@ async function scrollToSelectedMessage() {
             <div class="text-xs truncate"
               :class="msg.tags.includes('unread') ? 'text-gray-700 dark:text-zinc-300' : 'text-gray-600 dark:text-zinc-400'">
               {{ msg.from }}
+            </div>
+
+            <div v-if="visibleTags(msg.tags).length" class="flex flex-wrap gap-1 mt-1" data-tag-chips>
+              <span v-for="chip in visibleTags(msg.tags)" :key="chip.tag" :title="chip.tag"
+                class="px-1.5 py-px rounded text-[11px] leading-4 max-w-[12rem] truncate"
+                :class="chip.list ? 'bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200' : 'bg-gray-200 text-gray-700 dark:bg-zinc-700 dark:text-zinc-200'">
+                {{ chip.label }}
+              </span>
+            </div>
+
+            <div v-if="threadPreview(msg)" class="text-xs truncate mt-1 text-gray-600 dark:text-zinc-400" data-preview>
+              {{ threadPreview(msg) }}
             </div>
           </li>
         </ul>
@@ -936,11 +977,12 @@ async function scrollToSelectedMessage() {
           v-for="tab in openTabs" 
           :key="tab.id" 
           @click="activeTabId = tab.id"
+          @dblclick="tab.preview = false"
           @contextmenu.prevent="openContextMenu($event, tab.id)"
           :class="['flex items-center px-3 py-2 text-xs cursor-pointer border-r border-gray-200 dark:border-zinc-800 transition-colors min-w-fit select-none',
             activeTabId === tab.id ? 'bg-white dark:bg-zinc-950 text-blue-600 dark:text-blue-400' : 'text-gray-600 hover:bg-gray-200 dark:hover:bg-zinc-800 dark:text-zinc-400']"
         >
-          <span class="truncate max-w-[150px]">{{ tab.title }}</span>
+          <span class="truncate max-w-[150px]" :class="{ italic: tab.preview }" :title="tab.preview ? `${tab.title} (aperçu : double-cliquez dans la liste pour le garder)` : tab.title">{{ tab.title }}</span>
           <button @click.stop="closeTab(tab.id)" class="ml-2 hover:text-red-500">×</button>
         </div>
       </div>
@@ -957,6 +999,7 @@ async function scrollToSelectedMessage() {
             <!-- Gardez vos props telles quelles -->
             <MailDetail 
               v-if="tab.type === 'VIEW'" 
+              :key="tab.threadId"
               :message-id="tab.threadId!" 
               :exclude="searchQuery.includes('tag:deleted') || searchQuery.includes('tag:spam')"
               @mark-as-read="markAsRead"

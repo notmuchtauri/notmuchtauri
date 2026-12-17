@@ -8,6 +8,9 @@ export interface Message {
   tags: string[];
   is_read: boolean;
   has_attachments: boolean;
+  /** Messages du fil et date du dernier : changent quand le fil change. */
+  total?: number;
+  timestamp?: number;
 }
 
 export interface FolderNode {
