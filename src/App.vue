@@ -135,10 +135,39 @@ async function initApp() {
   }
 }
 
+// --- Non lus par dossier (arbre) : un seul appel notmuch pour tout l'arbre ---
+const unreadCounts = ref<Record<string, number>>({});
+let folderCountsTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Recompte les non lus peu après une action (regroupe les rafales). */
+function refreshFolderCounts(delay = 400) {
+  if (folderCountsTimer) clearTimeout(folderCountsTimer);
+  folderCountsTimer = setTimeout(loadFolderCounts, delay);
+}
+
+async function loadFolderCounts() {
+  folderCountsTimer = null;
+  const paths: string[] = [];
+  const walk = (n: FolderNode) => { paths.push(n.path); n.children?.forEach(walk); };
+  folderTree.value.forEach(walk);
+  if (!paths.length) return;
+  try {
+    const counts = await invoke<(number | null)[]>('folder_unread_counts', {
+      folders: paths.map(p => getRelativePath(p).replace(/\/+$/, '')),
+    });
+    const next: Record<string, number> = {};
+    paths.forEach((p, i) => { const c = counts[i]; if (typeof c === 'number') next[p] = c; });
+    unreadCounts.value = next;
+  } catch {
+    // Compteurs facultatifs : l'arbre reste utilisable sans eux.
+  }
+}
+
 async function scanFolders(path: string[]) {
   isScanning.value = true;
   try {
     folderTree.value = await invoke<FolderNode[]>('scan_mail_folders', { notmuchroot: mailPath.value, rootpaths: [...path] });
+    refreshFolderCounts(0);
   } catch (e) {
     error.value = "Impossible de parcourir les dossiers : " + e;
   } finally {
@@ -193,6 +222,7 @@ async function search(sort: string = "newest-first", customQuery: string = "",pa
 
 
      messages.value = response.messages;
+    refreshFolderCounts();
     totalResults.value = response.total;
         scrollToSelectedMessage();
 
@@ -585,6 +615,7 @@ const markAsRead = (messageId:string)=>{
       msg.tags = msg.tags.filter(tag => tag.toLowerCase() !== 'unread');
     }
   });
+  refreshFolderCounts();
 }
 
 // --- Raccourcis clavier (table : composables/useKeyboardShortcuts.ts) ---
@@ -643,6 +674,7 @@ async function toggleReadSelection() {
     selected.forEach(m => {
       m.tags = markRead ? m.tags.filter(t => t !== 'unread') : [...new Set([...m.tags, 'unread'])];
     });
+    refreshFolderCounts();
   } catch (e) {
     error.value = String(e);
   }
@@ -789,7 +821,7 @@ async function scrollToSelectedMessage() {
         </div>
 
         <div class="flex-1 overflow-y-auto">
-          <FolderTree :nodes="folderTree" :selected-path="currentPath" @folder-selected="onFolderSelected" />
+          <FolderTree :nodes="folderTree" :selected-path="currentPath" :counts="unreadCounts" @folder-selected="onFolderSelected" />
           <button v-if="outboxCount" type="button" data-outbox-indicator
             class="mx-3 mt-2 w-[calc(100%-1.5rem)] flex items-center gap-2 px-2 py-1.5 text-xs rounded-md border"
             :class="outboxStopped ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-900/30 dark:text-red-300' : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-900/30 dark:text-amber-300'"

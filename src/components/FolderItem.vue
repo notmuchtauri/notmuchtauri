@@ -6,9 +6,20 @@ import { density } from '../composables/useUiPrefs';
 const props = defineProps<{
   node: FolderNode;
   selectedPath: string | null;
+  /** Non lus par chemin absolu de dossier. */
+  counts?: Record<string, number>;
 }>();
 
 const emit = defineEmits(['select'])
+
+// --- Non lus : le dossier lui-même, et tout son sous-arbre (affiché replié) ---
+const ownUnread = computed(() => props.counts?.[props.node.path] ?? 0)
+const subtreeUnread = computed(() => {
+  let total = 0
+  const walk = (n: FolderNode) => { total += props.counts?.[n.path] ?? 0; n.children?.forEach(walk) }
+  walk(props.node)
+  return total
+})
 
 // --- Logique d'Expansion ---
 // Rétracté par défaut, sauf s'il contient le dossier sélectionné.
@@ -95,7 +106,13 @@ const onSelect = () => {
 
       <!-- Nom du dossier -->
       <!-- Attention: Adaptez 'node.name' avec la propriété exacte de votre objet FolderNode -->
-      <span class="truncate flex-1">{{ node.name }}</span>
+      <span class="truncate flex-1" :class="{ 'font-semibold': ownUnread > 0 }">{{ node.name }}</span>
+      <span v-if="ownUnread > 0 && (isExpanded || !hasChildren)" class="ml-2 text-xs font-bold tabular-nums"
+        :class="isSelected ? 'text-blue-800 dark:text-blue-200' : 'text-blue-700 dark:text-blue-300'"
+        :title="`${ownUnread} non lu${ownUnread > 1 ? 's' : ''}`" data-unread-count>{{ ownUnread }}</span>
+      <span v-else-if="hasChildren && !isExpanded && subtreeUnread > 0" class="ml-2 text-xs tabular-nums"
+        :class="ownUnread > 0 ? 'font-bold text-blue-700 dark:text-blue-300' : 'text-gray-600 dark:text-zinc-400'"
+        :title="`${subtreeUnread} non lu${subtreeUnread > 1 ? 's' : ''} avec les sous-dossiers`" data-unread-count>{{ subtreeUnread }}</span>
     </div>
 
     <!-- SOUS-DOSSIERS (Récursivité) -->
@@ -106,6 +123,7 @@ const onSelect = () => {
         :key="child.path"
         :node="child"
         :selected-path="selectedPath"
+        :counts="counts"
         @select="$emit('select', $event)" 
       />
       <!-- Note: @select="$emit('select', $event)" permet de faire "remonter" l'événement 

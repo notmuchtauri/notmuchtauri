@@ -16,6 +16,7 @@ mod notifications;
 mod outbox;
 mod mailing_lists;
 mod previews;
+mod folder_counts;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -607,6 +608,14 @@ async fn thread_previews(threads: Vec<previews::PreviewRequest>) -> Result<Vec<p
         .map_err(|e| e.to_string())
 }
 
+/// Unread counts of maildir folders (paths relative to the notmuch root), in order.
+#[tauri::command]
+async fn folder_unread_counts(folders: Vec<String>) -> Result<Vec<Option<u64>>, String> {
+    tauri::async_runtime::spawn_blocking(move || folder_counts::folder_unread_counts(&folders))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Mailing lists (`lists/…` tags) with their unread and total counts.
 #[tauri::command]
 async fn mailing_lists() -> Result<Vec<mailing_lists::MailingList>, String> {
@@ -761,6 +770,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             search_messages,
             thread_previews,
+            folder_unread_counts,
             get_message_details,
             get_config,
             save_config,
