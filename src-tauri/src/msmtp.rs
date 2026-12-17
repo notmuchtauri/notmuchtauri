@@ -14,6 +14,61 @@ pub struct AttachmentPayload {
     pub is_part: bool,
     pub part_id: i16,
     pub message_id: String,
+    /// Le message `message_id` entier, joint en `message/rfc822`
+    /// (transfert en pièce jointe) ; `path` est alors le nom du fichier.
+    #[serde(default)]
+    pub is_message: bool,
+}
+
+/// Message complet tel que stocké (`notmuch show --format=raw`).
+pub fn raw_message(message_id: &str) -> Result<Vec<u8>, String> {
+    let output = Command::new("notmuch")
+        .args(["show", "--format=raw", "--", &crate::notmuch::id_query(message_id)])
+        .output()
+        .map_err(|e| format!("Erreur lors de l'appel à notmuch: {e}"))?;
+    if !output.status.success() || output.stdout.is_empty() {
+        return Err(format!(
+            "Message à transférer introuvable ({message_id}) : {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok(output.stdout)
+}
+
+/// Nom de fichier sûr pour un message joint : sans séparateur de chemin ni
+/// caractère de contrôle, 80 caractères au plus, terminé par `.eml`.
+pub fn eml_file_name(name: &str) -> String {
+    let stem = name.trim().trim_end_matches(".eml");
+    let clean: String = stem
+        .chars()
+        .map(|c| if c.is_control() || matches!(c, '/' | '\\' | ':' | '"') { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(80)
+        .collect();
+    let clean = clean.trim_start_matches(['.', ' ']).trim();
+    format!("{}.eml", if clean.is_empty() { "message" } else { clean })
+}
+
+/// Partie `message/rfc822` : 8bit comme le veut la RFC 2046, base64 en repli
+/// si le message n'est pas en UTF-8, a des lignes trop longues ou du binaire.
+pub fn forwarded_message_part(raw: Vec<u8>, name: &str) -> SinglePart {
+    use lettre::message::header::{ContentDisposition, ContentTransferEncoding, ContentType};
+    use lettre::message::Body;
+    // lettre ne garde le 8bit que pour du texte : un message en UTF-8 (ou ASCII)
+    // lui est donné comme String, tout autre contenu part en base64.
+    let base64 = |raw: Vec<u8>| Body::new_with_encoding(raw, ContentTransferEncoding::Base64).expect("base64 accepte tout");
+    let body = match String::from_utf8(raw) {
+        Ok(text) => Body::new_with_encoding(text, ContentTransferEncoding::EightBit).unwrap_or_else(base64),
+        Err(e) => base64(e.into_bytes()),
+    };
+    SinglePart::builder()
+        .header(ContentType::parse("message/rfc822").expect("type valide"))
+        .header(ContentDisposition::attachment(&eml_file_name(name)))
+        .body(body)
 }
 
 #[derive(Debug, Deserialize)]
@@ -217,6 +272,13 @@ impl MSMTPWrapper {
                 .unwrap_or("fichier_joint")
                 .to_string();
 
+            if att.is_message {
+                // Transfert en pièce jointe : le message d'origine entier.
+                let raw = raw_message(&att.message_id)?;
+                multipart = multipart.singlepart(forwarded_message_part(raw, &att.path));
+                continue;
+            }
+
             // On utilise std::fs directement en Rust. Cela contourne les restrictions
             // de sécurité du frontend (Tauri fs scope), ce qui est idéal ici.
             if !att.is_part {
@@ -391,6 +453,51 @@ mod tests {
         let raw = String::from_utf8(msg.formatted()).unwrap();
         assert!(raw.contains("In-Reply-To: <root@example.test>"), "{raw}");
         assert!(raw.contains("References: <a@example.test> <root@example.test>"), "{raw}");
+    }
+
+    #[test]
+    fn eml_names_are_safe() {
+        assert_eq!(eml_file_name("Re: Rapport / v2"), "Re Rapport v2.eml");
+        assert_eq!(eml_file_name("  "), "message.eml");
+        assert_eq!(eml_file_name("../../etc/passwd"), "etc passwd.eml");
+        assert_eq!(eml_file_name("Bilan.eml"), "Bilan.eml");
+        assert_eq!(eml_file_name(&"x".repeat(200)).len(), 84);
+    }
+
+    #[test]
+    fn forwarded_message_is_message_rfc822_attachment() {
+        let raw = b"From: carole@example.test\r\nSubject: Bilan\r\nMessage-ID: <orig@example.test>\r\n\r\nBonjour \xc3\xa9t\xc3\xa9\r\n".to_vec();
+        let parts = MultiPart::mixed()
+            .singlepart(SinglePart::plain("Voir PJ".to_string()))
+            .singlepart(forwarded_message_part(raw, "Bilan"));
+        let out = formatted(parts);
+        assert!(out.contains("Content-Type: message/rfc822"), "{out}");
+        assert!(out.contains("Content-Transfer-Encoding: 8bit"), "{out}");
+        assert!(out.contains("filename=\"Bilan.eml\""), "{out}");
+        assert!(out.contains("Message-ID: <orig@example.test>"), "{out}");
+    }
+
+    #[test]
+    fn forwarded_message_with_long_lines_falls_back_to_base64() {
+        let mut raw = b"Subject: x\r\n\r\n".to_vec();
+        raw.extend(vec![b'a'; 2000]);
+        let out = formatted(MultiPart::mixed().singlepart(forwarded_message_part(raw, "x")));
+        assert!(out.contains("Content-Type: message/rfc822"), "{out}");
+        assert!(out.contains("Content-Transfer-Encoding: base64"), "{out}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn raw_message_reads_notmuch_and_reports_failure() {
+        use crate::test_support::{fake_notmuch, isolated_home};
+        let mut env = isolated_home("raw-message");
+        let log = env.dir.join("args.log");
+        fake_notmuch(&mut env, &format!(r#"printf '%s|' "$@" > '{}'; printf 'Subject: Bilan\n\nCorps\n'"#, log.display()));
+        assert_eq!(raw_message("orig@example.test").unwrap(), b"Subject: Bilan\n\nCorps\n");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), r#"show|--format=raw|--|id:"orig@example.test"|"#);
+
+        fake_notmuch(&mut env, "echo 'no such message' >&2; exit 1");
+        assert!(raw_message("absent@example.test").unwrap_err().contains("introuvable"));
     }
 
     #[test]
