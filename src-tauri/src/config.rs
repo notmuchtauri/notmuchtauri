@@ -386,17 +386,18 @@ pub(crate) fn resolve_config_path(custom_path: &Option<String>, default_filename
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{isolated_home, IsolatedHome};
 
-    fn temp_dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("notmuchtauri-test-{}-{}", name, std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
+    /// Fresh directory, under the environment lock: another test may point
+    /// TMPDIR at its own folder and delete it afterwards.
+    fn temp_dir(name: &str) -> IsolatedHome {
+        isolated_home(&format!("config-{name}"))
     }
 
     #[test]
     fn defaults_when_no_file() {
-        let d = temp_dir("defaults");
+        let env = temp_dir("defaults");
+        let d = env.dir.clone();
         let cfg = ConfigManager::read_or_migrate(&d.join("cfg/config.json"), &d.join("legacy.json")).unwrap();
         assert_eq!(cfg.calendaremail, None);
         assert!(!d.join("cfg/config.json").exists());
@@ -404,7 +405,8 @@ mod tests {
 
     #[test]
     fn migrates_legacy_without_deleting_it() {
-        let d = temp_dir("migrate");
+        let env = temp_dir("migrate");
+        let d = env.dir.clone();
         let legacy = d.join("legacy.json");
         fs::write(&legacy, r#"{"rmtmmail":"x@example.org"}"#).unwrap();
         let target = d.join("cfg/config.json");
@@ -421,7 +423,8 @@ mod tests {
     #[test]
     fn written_file_is_owner_only() {
         use std::os::unix::fs::PermissionsExt;
-        let d = temp_dir("perms");
+        let env = temp_dir("perms");
+        let d = env.dir.clone();
         let p = d.join("sub/config.json");
         write_private(&p, "{}").unwrap();
         assert_eq!(fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
