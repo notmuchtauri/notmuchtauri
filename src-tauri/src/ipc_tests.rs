@@ -155,7 +155,7 @@ fn search_messages_reports_notmuch_failure() {
     );
     let err = invoke(&webview(), "search_messages", json!({ "query": "*" })).unwrap_err();
     let msg = err.as_str().unwrap();
-    assert!(msg.contains("notmuch search failed") && msg.contains("database locked"), "{msg}");
+    assert!(msg.contains("La recherche notmuch a échoué") && msg.contains("database locked"), "{msg}");
 }
 
 #[cfg(unix)]
