@@ -32,6 +32,44 @@ pub struct EmailPayload {
     /// Images insérées dans le corps HTML, référencées par `cid:`.
     #[serde(default)]
     pub inline_images: Vec<InlineImagePayload>,
+    /// En-têtes de fil d'une réponse (`<id>` séparés par des espaces).
+    #[serde(default)]
+    pub in_reply_to: Option<String>,
+    #[serde(default)]
+    pub references: Option<String>,
+}
+
+/// Liste d'identifiants de message (`<a@b> <c@d>`) nettoyée : seuls les `<…>`
+/// sans espace, chevron ni caractère de contrôle sont gardés (pas d'injection
+/// d'en-tête). `None` s'il n'en reste aucun.
+pub fn message_id_list(raw: Option<&str>) -> Option<String> {
+    let ids: Vec<&str> = raw
+        .unwrap_or("")
+        .split_whitespace()
+        .filter(|id| {
+            id.len() > 2
+                && id.len() <= 998
+                && id.starts_with('<')
+                && id.ends_with('>')
+                && id[1..id.len() - 1].chars().all(|c| c.is_ascii_graphic() && c != '<' && c != '>')
+        })
+        .collect();
+    (!ids.is_empty()).then(|| ids.join(" "))
+}
+
+/// Ajoute `In-Reply-To` et `References` valides au message en construction.
+pub fn with_thread_headers(
+    mut builder: lettre::message::MessageBuilder,
+    in_reply_to: Option<&str>,
+    references: Option<&str>,
+) -> lettre::message::MessageBuilder {
+    if let Some(ids) = message_id_list(in_reply_to) {
+        builder = builder.in_reply_to(ids);
+    }
+    if let Some(ids) = message_id_list(references) {
+        builder = builder.references(ids);
+    }
+    builder
 }
 
 /// Image collée ou insérée dans l'éditeur, envoyée en partie `inline` d'un
@@ -114,7 +152,11 @@ impl MSMTPWrapper {
     pub async fn send_email(payload: EmailPayload) -> Result<crate::outbox::Delivery, String> {
         // 1. Initialisation du constructeur de mail
         let subject = payload.subject.clone();
-        let mut builder = Message::builder().subject(payload.subject);
+        let mut builder = with_thread_headers(
+            Message::builder().subject(payload.subject),
+            payload.in_reply_to.as_deref(),
+            payload.references.as_deref(),
+        );
 
         if !payload.from.is_empty() {
             builder = builder.from(
@@ -304,6 +346,33 @@ mod tests {
             .multipart(parts)
             .unwrap();
         String::from_utf8(msg.formatted()).unwrap()
+    }
+
+    #[test]
+    fn reply_carries_thread_headers() {
+        let msg = with_thread_headers(
+            Message::builder()
+                .from("alice@example.test".parse().unwrap())
+                .to("bob@example.test".parse().unwrap())
+                .subject("Re: Essai"),
+            Some("<root@example.test>"),
+            Some(" <a@example.test>  <root@example.test> "),
+        )
+        .body("ok".to_string())
+        .unwrap();
+        let raw = String::from_utf8(msg.formatted()).unwrap();
+        assert!(raw.contains("In-Reply-To: <root@example.test>"), "{raw}");
+        assert!(raw.contains("References: <a@example.test> <root@example.test>"), "{raw}");
+    }
+
+    #[test]
+    fn thread_headers_drop_invalid_ids() {
+        assert_eq!(message_id_list(None), None);
+        assert_eq!(message_id_list(Some("")), None);
+        assert_eq!(message_id_list(Some("root@example.test")), None);
+        assert_eq!(message_id_list(Some("<a@b>\r\nBcc: evil@example.test")), Some("<a@b>".into()));
+        assert_eq!(message_id_list(Some("<a<b@c> <ok@c>")), Some("<ok@c>".into()));
+        assert_eq!(message_id_list(Some("<a\u{7}b@c>")), None);
     }
 
     #[test]

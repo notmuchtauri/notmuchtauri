@@ -161,6 +161,22 @@ pub struct ReplyData {
     pub subject: String,
     pub body: String,
     pub bodyhtml: String,
+    /// `In-Reply-To` and `References` of the reply (from `notmuch reply`), so
+    /// the answer joins the thread. Empty for a forward.
+    pub in_reply_to: String,
+    pub references: String,
+}
+
+/// A header of `notmuch reply`'s `reply-headers`, whatever its case
+/// (notmuch writes `In-reply-to`).
+fn reply_header(headers: &Value, name: &str) -> String {
+    headers
+        .as_object()
+        .and_then(|h| h.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)))
+        .and_then(|(_, v)| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string()
 }
 
 #[derive(Debug, Serialize)]
@@ -412,11 +428,16 @@ impl NotMuchWrapper {
         let mut to = headers["To"].as_str().unwrap_or("").to_string();
         let mut cc = headers["Cc"].as_str().unwrap_or("").to_string();
         let mut subject = headers["Subject"].as_str().unwrap_or("").to_string();
+        let mut in_reply_to = reply_header(headers, "In-Reply-To");
+        let mut references = reply_header(headers, "References");
 
         // Comportement spécifique pour "forward"
         if reply_mode == "forward" {
             to = String::new();
             cc = String::new();
+            // A forward starts a new thread.
+            in_reply_to = String::new();
+            references = String::new();
             if subject.starts_with("Re:") {
                 subject = subject.replacen("Re:", "Fwd:", 1);
             } else if !subject.starts_with("Fwd:") {
@@ -449,6 +470,8 @@ impl NotMuchWrapper {
             subject,
             body,
             bodyhtml,
+            in_reply_to,
+            references,
         })
     }
 
@@ -807,6 +830,38 @@ mod tests {
         env!("CARGO_MANIFEST_DIR"),
         "/fixtures/notmuch/show_thread.json"
     ));
+
+    fn no_message() -> Message {
+        serde_json::from_value(serde_json::json!({
+            "id": "-1", "subject": "", "from": "", "to": "", "date": "", "body": "",
+            "tags": [], "is_read": false, "has_attachments": false
+        }))
+        .unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reply_data_keeps_thread_headers_except_for_forward() {
+        use crate::test_support::{fake_notmuch, isolated_home};
+        let mut env = isolated_home("reply-headers");
+        fake_notmuch(
+            &mut env,
+            r#"if [ "$2" = "--format=json" ]; then
+  echo '{"reply-headers":{"Subject":"Re: Rapport","To":"alice@example.org","Cc":"","In-reply-to":"<root@example.org>","References":"<a@example.org> <root@example.org>"},"original":{}}'
+else
+  printf 'Subject: Re: Rapport\n\n> Bonjour\n'
+fi"#,
+        );
+        let reply = NotMuchWrapper::get_reply_data("root@example.org".into(), "reply".into(), no_message()).unwrap();
+        assert_eq!(reply.in_reply_to, "<root@example.org>");
+        assert_eq!(reply.references, "<a@example.org> <root@example.org>");
+        assert_eq!(reply.to, "alice@example.org");
+
+        let forward = NotMuchWrapper::get_reply_data("root@example.org".into(), "forward".into(), no_message()).unwrap();
+        assert_eq!(forward.in_reply_to, "");
+        assert_eq!(forward.references, "");
+        assert_eq!(forward.subject, "Fwd: Rapport");
+    }
 
     #[test]
     fn addr_line_without_name_shows_the_address() {
