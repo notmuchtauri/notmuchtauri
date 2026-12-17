@@ -303,7 +303,7 @@ pub(crate) fn resolve_config_path(custom_path: &Option<String>, default_filename
     fn read_or_migrate(path: &Path, legacy: &Path) -> Result<AppConfig, Box<dyn Error>> {
         let read = |p: &Path| -> Result<AppConfig, Box<dyn Error>> {
             let content = fs::read_to_string(p)
-                .map_err(|e| format!("Failed to read config file {}: {}", p.display(), e))?;
+                .map_err(|e| format!("Impossible de lire le fichier de configuration {} : {}", p.display(), e))?;
             Ok(serde_json::from_str(&content)?)
         };
         if path.exists() {
