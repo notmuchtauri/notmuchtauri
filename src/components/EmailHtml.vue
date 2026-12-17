@@ -8,7 +8,9 @@
         {{ mode === 'light' ? '🌙 Thème sombre' : '☀️ Fond clair' }}
       </button>
     </div>
-    <div ref="host"></div>
+    <!-- Cadre du message : contient tout ce que le message affiche (positions fixes comprises) et le rogne. -->
+    <div ref="host" data-email-frame
+      style="display: block; position: relative; contain: layout paint; isolation: isolate; overflow: hidden;"></div>
   </div>
 </template>
 
@@ -39,7 +41,7 @@ const mode = computed<'light' | 'dark' | 'forced'>(() => {
 })
 
 const BASE_CSS = `
-:host { display: block; }
+:host { display: block; position: relative; contain: layout paint; isolation: isolate; overflow: hidden; }
 .root { font: 14px/1.6 Inter, system-ui, sans-serif; overflow-wrap: anywhere; overflow-x: auto; }
 .root.light { background: #ffffff; color: #111827; }
 .root.card { padding: 12px 16px; border-radius: 8px; }
