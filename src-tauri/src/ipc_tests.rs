@@ -24,7 +24,8 @@ fn webview() -> WebviewWindow<MockRuntime> {
             crate::search_messages,
             crate::get_message_part_bytes,
             crate::send_ics_email,
-            crate::set_list_favorite
+            crate::set_list_favorite,
+            crate::set_image_sender_trusted
         ])
         .build(mock_context(noop_assets()))
         .expect("failed to build mock app");
@@ -102,6 +103,34 @@ fn favorite_lists_are_stored_and_survive_a_settings_save() {
     assert_eq!(cfg["limit"], 50);
     let stored: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(stored["favorite_lists"], json!(["lists/a.example.org", "lists/c.example.org"]));
+}
+
+#[test]
+fn trusted_image_senders_are_stored_and_survive_a_save_without_them() {
+    let _env = isolated_home("ipc-trusted-images");
+    let wv = webview();
+    // Absent from an existing config: images blocked, nobody trusted.
+    invoke(&wv, "save_config", json!({ "config": { "limit": 50, "accounts": [] } })).unwrap();
+    let cfg = invoke(&wv, "get_config", json!({})).unwrap();
+    assert_eq!(cfg["remote_images"], Value::Null);
+    assert_eq!(cfg["trusted_image_senders"], Value::Null);
+
+    let set = |email: &str, trusted: bool| invoke(&wv, "set_image_sender_trusted", json!({ "email": email, "trusted": trusted }));
+    assert_eq!(set(" News@Shop.Example ", true).unwrap(), json!(["news@shop.example"]));
+    set("alice@example.org", true).unwrap();
+    assert_eq!(set("news@shop.example", true).unwrap(), json!(["alice@example.org", "news@shop.example"]));
+    assert_eq!(set("alice@example.org", false).unwrap(), json!(["news@shop.example"]));
+    for bad in ["", "nobody", "a b@example.org", "x@y.org>, z@w.org"] {
+        assert!(set(bad, true).is_err(), "{bad:?}");
+    }
+
+    // A save that does not send them keeps them; one that does replaces them.
+    invoke(&wv, "save_config", json!({ "config": { "limit": 50, "remote_images": "allow" } })).unwrap();
+    let cfg = invoke(&wv, "get_config", json!({})).unwrap();
+    assert_eq!(cfg["trusted_image_senders"], json!(["news@shop.example"]));
+    assert_eq!(cfg["remote_images"], "allow");
+    invoke(&wv, "save_config", json!({ "config": { "limit": 50, "trusted_image_senders": [] } })).unwrap();
+    assert_eq!(invoke(&wv, "get_config", json!({})).unwrap()["trusted_image_senders"], json!([]));
 }
 
 #[test]
