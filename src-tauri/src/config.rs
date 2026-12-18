@@ -56,6 +56,12 @@ pub struct AppConfig {
     /// Dark-theme rendering of HTML mail: "auto" (when absent), "dark" or "light".
     #[serde(default)]
     pub html_dark_mode: Option<String>,
+    /// Remote images in HTML mail: "block" (when absent) or "allow".
+    #[serde(default)]
+    pub remote_images: Option<String>,
+    /// Senders whose remote images are always loaded (lower-case addresses).
+    #[serde(default)]
+    pub trusted_image_senders: Option<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -97,6 +103,8 @@ impl Default for AppConfig {
             translate_language: None,
             favorite_lists: None,
             html_dark_mode: None,
+            remote_images: None,
+            trusted_image_senders: None,
         }
     }
 }

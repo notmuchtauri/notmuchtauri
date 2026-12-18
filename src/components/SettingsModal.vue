@@ -91,6 +91,26 @@
                     <option value="light">Toujours sur fond clair</option>
                   </select>
                 </div>
+                <div class="md:col-span-2" data-setting-remote-images>
+                  <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1" for="setting-remote-images">Images distantes des mails</label>
+                  <select id="setting-remote-images" v-model="remoteImages" class="form-input">
+                    <option value="block">Bloquées : affichées sur demande ou pour les expéditeurs de confiance</option>
+                    <option value="allow">Toujours chargées</option>
+                  </select>
+                  <p class="mt-1 text-xs text-gray-600 dark:text-zinc-400">Les charger prévient l'expéditeur que le message a été ouvert (pixels de suivi) et lui donne votre adresse IP.</p>
+                  <div v-if="trustedSenders.length" class="mt-2" data-trusted-senders>
+                    <p class="text-xs font-medium text-gray-700 dark:text-zinc-300 mb-1">Expéditeurs de confiance</p>
+                    <ul class="flex flex-wrap gap-1.5">
+                      <li v-for="sender in trustedSenders" :key="sender"
+                        class="flex items-center gap-1 pl-2 pr-1 py-0.5 text-xs rounded-full bg-gray-100 text-gray-700 dark:bg-zinc-800 dark:text-zinc-300">
+                        {{ sender }}
+                        <button type="button" class="px-1 rounded-full hover:bg-gray-300 dark:hover:bg-zinc-600"
+                          :aria-label="`Ne plus charger les images de ${sender}`"
+                          @click="trustedSenders = trustedSenders.filter(s => s !== sender)">×</button>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
               </div>
             </section>
 
@@ -246,7 +266,7 @@
 <script setup lang="ts">
 import { ref, PropType } from 'vue';
 import { invoke } from '@tauri-apps/api/core'; // Ou '@tauri-apps/api/tauri' selon la v1 ou v2
-import type { AppConfig, HtmlDarkPref } from '../types';
+import type { AppConfig, HtmlDarkPref, RemoteImagesPref } from '../types';
 import TagRulesEditor from './TagRulesEditor.vue';
 import { density } from '../composables/useUiPrefs';
 import { isBlank, toDraft, toRule, type RuleDraft } from '../utils/tagRules';
@@ -268,6 +288,8 @@ const isSaving = ref(false);
 const ruleDrafts = ref<RuleDraft[]>([]);
 const notificationsEnabled = ref(true);
 const htmlDarkMode = ref<HtmlDarkPref>('auto');
+const remoteImages = ref<RemoteImagesPref>('block');
+const trustedSenders = ref<string[]>([]);
 
 const localConfig = ref<AppConfig>({
   root_mail_dir:'',
@@ -300,6 +322,8 @@ const openModal = () => {
   ruleDrafts.value = (localConfig.value.rules ?? []).map(toDraft);
   notificationsEnabled.value = localConfig.value.notifications !== false;
   htmlDarkMode.value = localConfig.value.html_dark_mode ?? 'auto';
+  remoteImages.value = localConfig.value.remote_images ?? 'block';
+  trustedSenders.value = [...(localConfig.value.trusted_image_senders ?? [])];
   if (!localConfig.value.llm) {
     localConfig.value.llm = { api_url: "", api_key: "", model: "" };
   }
@@ -380,6 +404,8 @@ const saveConfig = async () => {
       rules: ruleDrafts.value.filter(d => !isBlank(d)).map(toRule),
       notifications: notificationsEnabled.value,
       html_dark_mode: htmlDarkMode.value === 'auto' ? undefined : htmlDarkMode.value,
+      remote_images: remoteImages.value === 'block' ? undefined : remoteImages.value,
+      trusted_image_senders: trustedSenders.value,
       translate_language: localConfig.value.translate_language?.trim() || undefined,
     };
 

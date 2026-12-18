@@ -66,6 +66,8 @@ export interface AppConfig {
   notifications?: boolean;
   translate_language?: string | null;
   html_dark_mode?: HtmlDarkPref | null;
+  remote_images?: RemoteImagesPref | null;
+  trusted_image_senders?: string[] | null;
   favorite_lists?: string[] | null;
 }
 
@@ -274,3 +276,5 @@ export interface OutboxEntry {
 
 /** Rendu des mails HTML en thème sombre : auto (selon les couleurs du message), toujours sombre, toujours clair. */
 export type HtmlDarkPref = 'auto' | 'dark' | 'light'
+/** Images distantes des mails HTML : bloquées (défaut) ou chargées. */
+export type RemoteImagesPref = 'block' | 'allow'

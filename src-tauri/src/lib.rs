@@ -43,6 +43,10 @@ fn save_config(mut config: AppConfig) -> Result<(), String> {
     if config.favorite_lists.is_none() {
         config.favorite_lists = ConfigManager::load().ok().and_then(|c| c.favorite_lists);
     }
+    // Same for the trusted image senders when a caller does not send them.
+    if config.trusted_image_senders.is_none() {
+        config.trusted_image_senders = ConfigManager::load().ok().and_then(|c| c.trusted_image_senders);
+    }
     ConfigManager::save(&config).map_err(|e| e.to_string())
 }
 
@@ -657,6 +661,30 @@ fn set_list_favorite(tag: String, favorite: bool) -> Result<Vec<String>, String>
     Ok(config.favorite_lists.unwrap_or_default())
 }
 
+/// Always loads (or no longer loads) the remote images of a sender's mail;
+/// returns the trusted senders.
+#[tauri::command]
+fn set_image_sender_trusted(email: String, trusted: bool) -> Result<Vec<String>, String> {
+    let email = email.trim().to_lowercase();
+    let valid = email.split_once('@').is_some_and(|(user, domain)| {
+        !user.is_empty() && !domain.is_empty() && !email.contains(|c: char| c.is_whitespace() || "<>,;\"".contains(c))
+    });
+    if !valid {
+        return Err(format!("Adresse invalide : {email}"));
+    }
+    let config = ConfigManager::update(|c| {
+        let mut senders = c.trusted_image_senders.take().unwrap_or_default();
+        senders.retain(|s| s != &email);
+        if trusted {
+            senders.push(email.clone());
+            senders.sort();
+        }
+        c.trusted_image_senders = Some(senders);
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(config.trusted_image_senders.unwrap_or_default())
+}
+
 /// Marks every message of a list as read; returns how many were unread.
 #[tauri::command]
 async fn mark_list_read(tag: String) -> Result<u64, String> {
@@ -804,6 +832,7 @@ pub fn run() {
             summarize_threads,
             mailing_lists,
             set_list_favorite,
+            set_image_sender_trusted,
             natural_search,
             translate_message,
             outbox_list,

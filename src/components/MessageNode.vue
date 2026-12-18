@@ -213,7 +213,8 @@
         <InvitationCard v-if="message.invitation" :invitation="message.invitation" :message-id="message.id"
           :tags="message.tags" @answered="onInvitationAnswered" />
         <div :style="{ zoom: mailZoom }" data-mail-body>
-          <EmailHtml v-if="processedHtml" :html="processedHtml" :pref="config()?.html_dark_mode" />
+          <EmailHtml v-if="processedHtml" :html="processedHtml" :pref="config()?.html_dark_mode"
+            :remote-allowed="remoteImagesAllowed" :sender="senderEmail || undefined" @trust-sender="trustImageSender" />
 
           <pre v-else-if="message.textBody"
             class="whitespace-pre-wrap font-sans text-sm text-gray-800 dark:text-zinc-100">{{ message.textBody }}</pre>
@@ -364,7 +365,7 @@ import InvitationCard from './InvitationCard.vue'
 import QuickReplies from './QuickReplies.vue'
 import EmailHtml from './EmailHtml.vue'
 import { mailZoom } from '../composables/useUiPrefs'
-import { isOwnAddress } from '../utils/ownAddress'
+import { emailOf, isOwnAddress } from '../utils/ownAddress'
 
 const props = defineProps({
   message: {
@@ -429,6 +430,23 @@ const toggle = () => {
 // --- Traduction (IA, à la demande) ---
 /** Message envoyé par l'un des comptes de l'application (« Éditer comme nouveau »). */
 const isOwnMessage = computed(() => isOwnAddress(props.message.from, config()?.accounts))
+
+// Images distantes : chargées si le réglage le permet ou si l'expéditeur est de confiance.
+const senderEmail = computed(() => emailOf(props.message.from))
+const remoteImagesAllowed = computed(() => {
+  const c = config()
+  return c?.remote_images === 'allow'
+    || (!!senderEmail.value && (c?.trusted_image_senders ?? []).includes(senderEmail.value))
+})
+async function trustImageSender(email: string) {
+  try {
+    const senders = await invoke<string[]>('set_image_sender_trusted', { email, trusted: true })
+    const c = config()
+    if (c) c.trusted_image_senders = senders // config de l'application, réactive : tous les messages suivent
+  } catch (e) {
+    alert(`Expéditeur non enregistré : ${e}`)
+  }
+}
 const hasLlm = computed(() => !!config()?.llm?.api_url && !!config()?.llm?.model)
 const translation = ref<{ text: string; language: string; truncated: boolean } | null>(null)
 const translating = ref(false)
