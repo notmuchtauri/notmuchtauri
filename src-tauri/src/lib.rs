@@ -19,6 +19,7 @@ mod previews;
 mod folder_counts;
 mod drafts;
 mod contacts;
+mod ldap;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -301,12 +302,21 @@ async fn lookup_address(query: String, limit: usize) -> Result<Vec<AddressMatch>
             matches.push(m);
         }
     }
-    // 2. Complete with notmuch-addrlookup (also people who only wrote to the user),
-    //    from 3 characters: shorter prefixes take seconds on large mailboxes.
+    // 2. From 3 characters: the LDAP directory and notmuch-addrlookup (people who
+    //    only wrote to the user), side by side; shorter prefixes are too slow.
     if matches.len() < limit && query.chars().count() >= 3 {
-        let extra = NotMuchWrapper::lookup_address_limited(&query, limit)
-            .await
-            .map_err(|e| e.to_string());
+        let (directory, extra) =
+            tokio::join!(ldap::lookup(&query, limit), async {
+                NotMuchWrapper::lookup_address_limited(&query, limit).await.map_err(|e| e.to_string())
+            });
+        for m in directory {
+            if matches.len() >= limit {
+                break;
+            }
+            if !matches.iter().any(|x| x.email.eq_ignore_ascii_case(&m.email)) {
+                matches.push(m);
+            }
+        }
         match extra {
             Ok(extra) => {
                 for m in extra {
@@ -354,6 +364,18 @@ fn contacts_export(path: String, ids: Vec<String>) -> Result<u32, String> {
 #[tauri::command]
 fn contact_has_email(email: String) -> bool {
     contacts::has_email(&email)
+}
+
+#[tauri::command]
+async fn ldap_search(query: String) -> Result<Vec<ldap::DirectoryEntry>, String> {
+    let cfg = ldap::configured().ok_or("Aucun annuaire LDAP actif dans les réglages.")?;
+    ldap::search(&cfg, &query, ldap::MAX_RESULTS).await
+}
+
+/// Vérifie la configuration saisie dans les réglages, avant de l'enregistrer.
+#[tauri::command]
+async fn ldap_test(config: ldap::LdapConfig) -> Result<String, String> {
+    ldap::test(&config).await
 }
 
 #[tauri::command]
@@ -957,6 +979,8 @@ pub fn run() {
             contacts_export,
             contacts_dir,
             contact_has_email,
+            ldap_search,
+            ldap_test,
             send_ics_email,
             ask_llm
         ])

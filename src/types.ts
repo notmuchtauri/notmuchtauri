@@ -74,6 +74,8 @@ export interface AppConfig {
   signature_below_quote?: boolean | null;
   /** Dossier des contacts (vCards) ; vide : dossier par défaut. */
   contacts_dir?: string | null;
+  /** Annuaire LDAP consulté par la complétion et l'onglet Contacts. */
+  ldap?: LdapConfig | null;
   trusted_image_senders?: string[] | null;
   favorite_lists?: string[] | null;
 }
@@ -310,4 +312,26 @@ export interface ContactImportReport {
   added: number
   updated: number
   skipped: number
+}
+
+export interface LdapConfig {
+  enabled?: boolean | null
+  url: string
+  base_dn: string
+  bind_dn?: string | null
+  bind_password?: string | null
+  /** Filtre avec {q} à la place de la saisie ; vide : filtre par défaut. */
+  filter?: string | null
+  /** StartTLS pour une URL ldap:// (vrai par défaut). */
+  starttls?: boolean | null
+}
+
+/** Personne trouvée dans l'annuaire LDAP. */
+export interface DirectoryEntry {
+  dn: string
+  name: string
+  emails: string[]
+  phones: string[]
+  org: string
+  title: string
 }
