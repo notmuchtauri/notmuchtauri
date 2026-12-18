@@ -131,7 +131,7 @@ pub fn start_background_refresh() {
 }
 
 /// Lowercase and strip common Latin accents, so "helene" finds "Hélène".
-fn fold(s: &str) -> String {
+pub(crate) fn fold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars().flat_map(char::to_lowercase) {
         match c {

@@ -121,6 +121,11 @@
               <div class="flex items-center gap-2">
                 <span class="font-semibold text-gray-700 dark:text-zinc-300 w-8" >De :</span>
                 {{ message.from }}
+                <button v-if="senderEmail && !isOwnMessage && senderIsContact === false" type="button" data-add-contact
+                  class="text-xs px-1.5 py-0.5 rounded border border-gray-300 text-gray-600 hover:bg-gray-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  title="Ajouter l'expéditeur au carnet d'adresses" @click.stop="addSenderToContacts">👤+ Ajouter aux contacts</button>
+                <span v-else-if="senderIsContact && addedNow" class="text-xs text-green-700 dark:text-green-400" data-contact-added>✓ Ajouté aux contacts</span>
+                <span v-if="contactError" class="text-xs text-red-600 dark:text-red-400">{{ contactError }}</span>
               </div>
               <div class="flex items-center gap-2">
                 <span class="font-semibold text-gray-700 dark:text-zinc-300 w-8">À :</span>
@@ -372,6 +377,7 @@ import QuickReplies from './QuickReplies.vue'
 import EmailHtml from './EmailHtml.vue'
 import { mailZoom } from '../composables/useUiPrefs'
 import { emailOf, isOwnAddress } from '../utils/ownAddress'
+import { contactsVersion, displayNameOf, emptyContact } from '../utils/contacts'
 
 const props = defineProps({
   message: {
@@ -441,6 +447,29 @@ const openDraft: (id: string, subject?: string) => void = inject('openDraft', ()
 
 // Images distantes : chargées si le réglage le permet ou si l'expéditeur est de confiance.
 const senderEmail = computed(() => emailOf(props.message.from))
+
+// --- Carnet d'adresses : « Ajouter aux contacts » ---
+const senderIsContact = ref<boolean | null>(null)
+const addedNow = ref(false)
+const contactError = ref('')
+async function checkSenderContact() {
+  if (!senderEmail.value) { senderIsContact.value = null; return }
+  senderIsContact.value = await invoke<boolean>('contact_has_email', { email: senderEmail.value }).catch(() => null)
+}
+watch([senderEmail, contactsVersion], checkSenderContact, { immediate: true })
+async function addSenderToContacts() {
+  contactError.value = ''
+  try {
+    await invoke('contact_save', {
+      contact: { ...emptyContact(), fullName: displayNameOf(props.message.from), emails: [senderEmail.value] },
+    })
+    addedNow.value = true
+    senderIsContact.value = true
+    contactsVersion.value++
+  } catch (e) {
+    contactError.value = String(e)
+  }
+}
 const remoteImagesAllowed = computed(() => {
   const c = config()
   return c?.remote_images === 'allow'

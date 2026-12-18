@@ -8,6 +8,7 @@ import InboxSummary from "./components/InboxSummary.vue";
 import MailingLists from "./components/MailingLists.vue";
 import NaturalSearch from "./components/NaturalSearch.vue";
 import OutboxView from "./components/OutboxView.vue";
+import ContactsView from "./components/ContactsView.vue";
 import { useKeyboardShortcuts } from "./composables/useKeyboardShortcuts";
 import { useHoverPreview } from "./composables/useHoverPreview";
 import { density, savedPane1, savedPane2, PANE_DEFAULTS, stepMailZoom, resetMailZoom } from "./composables/useUiPrefs";
@@ -336,6 +337,13 @@ async function refreshOutboxCount() {
     outboxStopped.value = entries.filter(e => e.stopped).length;
   } catch { /* indicateur seulement */ }
 }
+function openContactsTab() {
+  const existing = openTabs.value.find(t => t.type === 'CONTACTS');
+  if (existing) { activeTabId.value = existing.id; return; }
+  const id = crypto.randomUUID();
+  openTabs.value.push({ id, type: 'CONTACTS', replyMode: 'none', title: "👥 Contacts", isHtml: true, message: null });
+  activeTabId.value = id;
+}
 function openOutboxTab() {
   const existing = openTabs.value.find(t => t.type === 'OUTBOX');
   if (existing) { activeTabId.value = existing.id; return; }
@@ -378,7 +386,7 @@ onMounted(async () => {
 
 interface Tab {
   id: string;
-  type: 'VIEW' | 'COMPOSE' | 'SUMMARY' | 'OUTBOX';
+  type: 'VIEW' | 'COMPOSE' | 'SUMMARY' | 'OUTBOX' | 'CONTACTS';
   replyMode: ReplyMode;
   title: string;
   /** Brouillon édité par l'onglet de rédaction (Message-ID de sa dernière version). */
@@ -887,6 +895,12 @@ async function scrollToSelectedMessage() {
             title="Brouillons enregistrés (dossier Drafts des comptes)" @click="showDrafts">
             📝 Brouillons<span v-if="draftCount" class="ml-auto font-medium">{{ draftCount }}</span>
           </button>
+          <button type="button" data-contacts-entry
+            class="mx-3 mt-1 w-[calc(100%-1.5rem)] flex items-center gap-2 px-2 py-1.5 text-xs rounded-md hover:bg-gray-100 dark:hover:bg-zinc-800"
+            :class="openTabs.find(t => t.id === activeTabId)?.type === 'CONTACTS' ? 'bg-blue-50 text-blue-700 dark:bg-zinc-800 dark:text-blue-300' : 'text-gray-700 dark:text-zinc-300'"
+            title="Carnet d'adresses (vCard)" @click="openContactsTab">
+            👥 Contacts
+          </button>
           <button v-if="outboxCount" type="button" data-outbox-indicator
             class="mx-3 mt-2 w-[calc(100%-1.5rem)] flex items-center gap-2 px-2 py-1.5 text-xs rounded-md border"
             :class="outboxStopped ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-900/30 dark:text-red-300' : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-900/30 dark:text-amber-300'"
@@ -1141,6 +1155,7 @@ async function scrollToSelectedMessage() {
               @loaded="(details: ThreadDto[]) => threadsByTab.set(tab.id, details)"
             />
             <OutboxView v-else-if="tab.type === 'OUTBOX'" />
+            <ContactsView v-else-if="tab.type === 'CONTACTS'" @compose="openComposePrefilled" />
             <InboxSummary
               v-else-if="tab.type === 'SUMMARY'"
               :messages="tab.summaryThreads ?? []"

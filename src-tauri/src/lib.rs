@@ -18,6 +18,7 @@ mod mailing_lists;
 mod previews;
 mod folder_counts;
 mod drafts;
+mod contacts;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -290,8 +291,16 @@ fn get_reply_data(
 #[tauri::command]
 async fn lookup_address(query: String, limit: usize) -> Result<Vec<AddressMatch>, String> {
     let query = query.trim().to_string();
-    // 1. Cached address book (people the user writes to), instant.
-    let mut matches = address_book::lookup(&query, limit).unwrap_or_default();
+    // 1. The user's contacts, then the cached book (people the user writes to).
+    let mut matches = contacts::lookup(&query, limit);
+    for m in address_book::lookup(&query, limit).unwrap_or_default() {
+        if matches.len() >= limit {
+            break;
+        }
+        if !matches.iter().any(|x| x.email.eq_ignore_ascii_case(&m.email)) {
+            matches.push(m);
+        }
+    }
     // 2. Complete with notmuch-addrlookup (also people who only wrote to the user),
     //    from 3 characters: shorter prefixes take seconds on large mailboxes.
     if matches.len() < limit && query.chars().count() >= 3 {
@@ -315,6 +324,41 @@ async fn lookup_address(query: String, limit: usize) -> Result<Vec<AddressMatch>
         }
     }
     Ok(matches)
+}
+
+#[tauri::command]
+fn contacts_list() -> Result<Vec<contacts::Contact>, String> {
+    Ok(contacts::load_all()?.into_iter().map(|c| c.contact).collect())
+}
+
+#[tauri::command]
+fn contact_save(contact: contacts::Contact) -> Result<contacts::Contact, String> {
+    contacts::save(&contact)
+}
+
+#[tauri::command]
+fn contact_delete(id: String) -> Result<(), String> {
+    contacts::delete(&id)
+}
+
+#[tauri::command]
+fn contacts_import(path: String) -> Result<contacts::ImportReport, String> {
+    contacts::import(std::path::Path::new(&path))
+}
+
+#[tauri::command]
+fn contacts_export(path: String, ids: Vec<String>) -> Result<u32, String> {
+    contacts::export(std::path::Path::new(&path), &ids)
+}
+
+#[tauri::command]
+fn contact_has_email(email: String) -> bool {
+    contacts::has_email(&email)
+}
+
+#[tauri::command]
+fn contacts_dir() -> Result<String, String> {
+    Ok(contacts::dir()?.display().to_string())
 }
 
 /// Answers a calendar invitation (accept / tentative / decline): sends an iTIP
@@ -906,6 +950,13 @@ pub fn run() {
             send_email,
             get_reply_data,
             lookup_address,
+            contacts_list,
+            contact_save,
+            contact_delete,
+            contacts_import,
+            contacts_export,
+            contacts_dir,
+            contact_has_email,
             send_ics_email,
             ask_llm
         ])

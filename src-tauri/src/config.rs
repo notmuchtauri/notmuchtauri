@@ -69,6 +69,9 @@ pub struct AppConfig {
     /// Signature sous la citation d'une réponse au lieu d'au-dessus (faux quand absent).
     #[serde(default)]
     pub signature_below_quote: Option<bool>,
+    /// Dossier des contacts (vCards, un fichier par contact). Vide : dossier par défaut.
+    #[serde(default)]
+    pub contacts_dir: Option<String>,
     /// Senders whose remote images are always loaded (lower-case addresses).
     #[serde(default)]
     pub trusted_image_senders: Option<Vec<String>>,
@@ -115,6 +118,7 @@ impl Default for AppConfig {
             html_dark_mode: None,
             remote_images: None,
             signature_below_quote: None,
+            contacts_dir: None,
             trusted_image_senders: None,
         }
     }

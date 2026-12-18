@@ -96,6 +96,12 @@
                   Dans les réponses, placer la signature sous la citation
                   <span class="text-xs text-gray-500 dark:text-zinc-400">(par défaut : au-dessus, juste après votre texte)</span>
                 </label>
+                <div class="md:col-span-2">
+                  <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1" for="setting-contacts-dir">Dossier des contacts (vCard)</label>
+                  <input id="setting-contacts-dir" v-model="localConfig.contacts_dir" type="text" class="form-input" data-setting-contacts-dir
+                    placeholder="~/.local/share/notmuchtauri/contacts" />
+                  <p class="mt-1 text-xs text-gray-500 dark:text-zinc-400">Un fichier .vcf par contact. Indiquez un carnet vdirsyncer ou khard pour le synchroniser en CardDAV.</p>
+                </div>
                 <div class="md:col-span-2" data-setting-remote-images>
                   <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1" for="setting-remote-images">Images distantes des mails</label>
                   <select id="setting-remote-images" v-model="remoteImages" class="form-input">
@@ -426,6 +432,7 @@ const saveConfig = async () => {
       html_dark_mode: htmlDarkMode.value === 'auto' ? undefined : htmlDarkMode.value,
       remote_images: remoteImages.value === 'block' ? undefined : remoteImages.value,
       signature_below_quote: signatureBelowQuote.value || undefined,
+      contacts_dir: localConfig.value.contacts_dir?.trim() || undefined,
       trusted_image_senders: trustedSenders.value,
       translate_language: localConfig.value.translate_language?.trim() || undefined,
     };
