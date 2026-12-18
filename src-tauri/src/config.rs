@@ -15,6 +15,9 @@ pub struct AccountConfig {
     /// du dossier d'envoi.
     #[serde(default)]
     pub drafts_folder: Option<String>,
+    /// Signature (texte) ajoutée aux messages écrits depuis ce compte.
+    #[serde(default)]
+    pub signature: Option<String>,
     #[serde(default)]
     pub is_default: Option<bool>, // <-- NOUVEAU: Permet au frontend de savoir lequel sélectionner par défaut
 }
@@ -63,6 +66,9 @@ pub struct AppConfig {
     /// Remote images in HTML mail: "block" (when absent) or "allow".
     #[serde(default)]
     pub remote_images: Option<String>,
+    /// Signature sous la citation d'une réponse au lieu d'au-dessus (faux quand absent).
+    #[serde(default)]
+    pub signature_below_quote: Option<bool>,
     /// Senders whose remote images are always loaded (lower-case addresses).
     #[serde(default)]
     pub trusted_image_senders: Option<Vec<String>>,
@@ -108,6 +114,7 @@ impl Default for AppConfig {
             favorite_lists: None,
             html_dark_mode: None,
             remote_images: None,
+            signature_below_quote: None,
             trusted_image_senders: None,
         }
     }
@@ -207,7 +214,7 @@ pub(crate) fn resolve_config_path(custom_path: &Option<String>, default_filename
                             id: id.clone(),
                             label: id.clone(), // Le label est l'ID par défaut
                             email: email.clone(),
-                            sent_folder: None, drafts_folder: None,
+                            sent_folder: None, drafts_folder: None, signature: None,
                             is_default: None,
                         });
                         *id = String::new();
@@ -266,7 +273,7 @@ pub(crate) fn resolve_config_path(custom_path: &Option<String>, default_filename
                             id: id.clone(),
                             label: id.clone(),
                             email: email.clone(),
-                            sent_folder: None, drafts_folder: None,
+                            sent_folder: None, drafts_folder: None, signature: None,
                             is_default: None,
                         });
                         *id = String::new();
@@ -453,7 +460,7 @@ mod tests {
                 id: "work".into(),
                 label: "Work".into(),
                 email: "me@example.org".into(),
-                sent_folder: Some("Sent".into()), drafts_folder: None,
+                sent_folder: Some("Sent".into()), drafts_folder: None, signature: None,
                 is_default: None,
             }]),
             ..Default::default()

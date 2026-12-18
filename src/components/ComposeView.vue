@@ -396,7 +396,8 @@ import { sanitizeQuotedHtml } from '../utils/emailHtml'
 import { draftsFolderOf } from '../utils/drafts'
 import { emailOf } from '../utils/ownAddress'
 
-import { useEditor, EditorContent, Extension } from '@tiptap/vue-3'
+import { useEditor, EditorContent, Extension, Node as TiptapNode, mergeAttributes, type JSONContent } from '@tiptap/vue-3'
+import { isUnchangedSignature, normalizeDelimiter, signatureNode } from '../utils/signature'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
 import TextAlign from '@tiptap/extension-text-align'
@@ -689,6 +690,16 @@ const InlineImageNode = Image.extend({
   },
 }).configure({ inline: true, allowBase64: false })
 
+/** Bloc signature (`<div data-signature>`), retrouvé au changement de compte. */
+const SignatureNode = TiptapNode.create({
+  name: 'signature',
+  group: 'block',
+  content: 'block+',
+  defining: true,
+  parseHTML: () => [{ tag: 'div[data-signature]' }],
+  renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-signature': '', class: 'signature' }), 0],
+})
+
 const LinkShortcut = Extension.create({
   name: 'linkShortcut',
   addKeyboardShortcuts() {
@@ -946,12 +957,33 @@ const hasRichContent = (): boolean => {
   let rich = false
   editor.value?.state.doc.descendants(node => {
     if (rich) return false
-    if (!['doc', 'paragraph', 'text', 'hardBreak'].includes(node.type.name)) rich = true
+    if (!['doc', 'paragraph', 'text', 'hardBreak', 'signature'].includes(node.type.name)) rich = true
     else if (node.attrs.textAlign) rich = true
     else if (node.marks.some(m => m.type.name !== 'link')) rich = true
     return !rich
   })
   return rich
+}
+
+/** Passage en texte : chaque partie devient des lignes, le bloc signature reste un bloc. */
+const plainKeepingSignature = (html: string): string => {
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html')
+  let out = ''
+  let pending = ''
+  const flush = () => {
+    if (pending) out += plainLinesToHtml(htmlToPlainLines(pending))
+    pending = ''
+  }
+  for (const child of [...doc.body.childNodes]) {
+    if (child instanceof HTMLElement && child.matches('div[data-signature]')) {
+      flush()
+      out += `<div data-signature>${plainLinesToHtml(htmlToPlainLines(child.innerHTML))}</div>`
+    } else {
+      pending += child instanceof HTMLElement ? child.outerHTML : escapeHtml(child.textContent ?? '')
+    }
+  }
+  flush()
+  return out
 }
 
 /** HTML laissé en passant en texte : restauré tel quel si le texte n'a pas changé. */
@@ -980,7 +1012,7 @@ const setFormat = async (html: boolean) => {
   }
   const previous = editor.value.getHTML()
   htmlMode.value = false
-  editor.value.commands.setContent(plainLinesToHtml(htmlToPlainLines(previous)))
+  editor.value.commands.setContent(plainKeepingSignature(previous))
   form.body = editor.value.getText({ blockSeparator: '\n' })
   htmlSnapshot = { html: previous, text: form.body }
 }
@@ -1006,6 +1038,7 @@ const editor = useEditor({
     },
   }),
   InlineImageNode,
+  SignatureNode,
   TextStyle,
   Color,
   Highlight.configure({ multicolor: true }),
@@ -1186,12 +1219,14 @@ const init = async () => {
           const name = `${(props.message?.subject || 'message').trim() || 'message'}.eml`
           attachments.value.push({ path: name, name, isPart: false, isMessage: true, messageId: props.messageId })
         } else if (!htmlMode.value) {
+          leadBlocks = lead.split('\n').length
           form.body = `${lead}\n${replyData.body}`
           editor.value?.commands.setContent(plainLinesToHtml(form.body.split('\n')))
         } else {
           const leadHtml = lead
             ? lead.split(/\n{2,}/).map(p => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')
             : '<p></p>'
+          leadBlocks = lead ? lead.split(/\n{2,}/).length : 1
           form.body = leadHtml + await adoptQuotedImages(sanitizeQuotedHtml(replyData.bodyhtml), props.message)
           if (editor.value) {
             editor.value.commands.setContent(form.body)
@@ -1235,6 +1270,7 @@ const init = async () => {
 onMounted(async () => {
   await init();
   applyPrefill();
+  addInitialSignature()
   await nextTick()
   // Le message tel qu'ouvert n'est pas un brouillon : seule une modification l'est.
   lastSaved = snapshot()
@@ -1383,7 +1419,7 @@ const buildPayload = async () => {
     }))
 
     const prepared = htmlMode.value ? prepareHtmlForSending(form.body) : null
-    const finalBody = prepared ? prepared.html : form.body
+    const finalBody = prepared ? prepared.html : normalizeDelimiter(form.body)
     const inlineImagePayload: { cid: string, mimeType: string, fileName: string, data: string }[] =
       await Promise.all((prepared?.images ?? []).map(async img => ({
         cid: img.cid,
@@ -1458,6 +1494,92 @@ const sendEmail = async () => {
   }
 }
 
+// --- SIGNATURE ---
+// Ajoutée à l'ouverture d'un nouveau message, d'une réponse ou d'un transfert
+// (pas d'un brouillon ni d'« Éditer comme nouveau », qui l'ont déjà) ;
+// remplacée au changement de compte tant qu'elle n'a pas été modifiée.
+/** Blocs de tête (texte de l'utilisateur) avant la citation d'une réponse. */
+let leadBlocks: number | null = null
+const signatureOf = (accountId: string) => accounts.value?.find(a => a.id === accountId)?.signature
+const belowQuote = () => props.config?.signature_below_quote === true
+
+/** Le bloc signature du message et sa position, s'il y en a un. */
+function findSignature(): { pos: number, size: number, text: string } | null {
+  let found: { pos: number, size: number, text: string } | null = null
+  editor.value?.state.doc.forEach((node, offset) => {
+    if (!found && node.type.name === 'signature') {
+      found = { pos: offset, size: node.nodeSize, text: node.textBetween(0, node.content.size, '\n', '\n') }
+    }
+  })
+  return found
+}
+
+/** Position d'une signature ajoutée : fin du message, ou juste avant la citation. */
+function signaturePosition(): { pos: number, beforeQuote: boolean } {
+  const doc = editor.value!.state.doc
+  const atEnd = ['new', 'forward-attachment'].includes(originMode.value) || belowQuote()
+  if (atEnd) {
+    // Avant la ligne vide finale que l'éditeur garde toujours en bas.
+    const last = doc.lastChild
+    const pos = doc.childCount > 1 && last?.type.name === 'paragraph' && !last.content.size
+      ? doc.content.size - last.nodeSize
+      : doc.content.size
+    return { pos, beforeQuote: false }
+  }
+  let blocks = leadBlocks
+  if (blocks === null) {
+    // Plus de repère d'ouverture : avant l'en-tête de citation ou la citation.
+    blocks = doc.childCount
+    doc.forEach((node, _offset, index) => {
+      if (blocks !== doc.childCount) return
+      if (node.type.name === 'blockquote') blocks = index
+      else if (/a écrit|wrote|Message transféré|Forwarded message/i.test(node.textContent)) blocks = index
+    })
+  }
+  let pos = 0
+  doc.forEach((node, _offset, index) => { if (index < blocks!) pos += node.nodeSize })
+  return { pos, beforeQuote: blocks < doc.childCount }
+}
+
+function insertSignature(signature: string | null | undefined) {
+  const node = signatureNode(signature)
+  if (!node || !editor.value) return
+  const { pos, beforeQuote } = signaturePosition()
+  // Avant la citation, une ligne vide la sépare de l'en-tête « … a écrit : ».
+  const content: JSONContent[] = beforeQuote ? [node, { type: 'paragraph' }] : [node]
+  editor.value.chain().insertContentAt(pos, content, { updateSelection: false }).run()
+}
+
+function addInitialSignature() {
+  if (!['new', 'reply', 'reply-all', 'forward', 'forward-attachment'].includes(props.replyMode)) return
+  if (!editor.value || findSignature()) return
+  insertSignature(signatureOf(form.account))
+  editor.value.commands.setTextSelection(1)
+}
+
+watch(() => form.account, (account, previous) => {
+  if (!ready || !editor.value || account === previous) return
+  const current = findSignature()
+  if (current) {
+    // Modifiée à la main : on n'y touche pas.
+    if (!isUnchangedSignature(current.text, signatureOf(previous))) return
+    const next = signatureNode(signatureOf(account))
+    let to = current.pos + current.size
+    if (!next) {
+      // Retirée avant la citation : la ligne vide qui l'en séparait part aussi.
+      const doc = editor.value.state.doc
+      const after = doc.nodeAt(to)
+      if (after?.type.name === 'paragraph' && !after.content.size && to + after.nodeSize < doc.content.size) to += after.nodeSize
+    }
+    const chain = editor.value.chain().deleteRange({ from: current.pos, to })
+    if (next) chain.insertContentAt(current.pos, next, { updateSelection: false })
+    chain.run()
+  } else {
+    leadBlocks = null
+    insertSignature(signatureOf(account))
+  }
+})
+
 const close = async () => {
   if (!sent && !discarded) await saveDraft()
   emit('close', props.tabsId)
@@ -1483,8 +1605,14 @@ const snapshot = () => JSON.stringify([form.account, form.to, form.cc, form.bcc,
   attachments.value.map(a => a.name)])
 
 function isEmpty() {
-  const text = htmlMode.value ? new DOMParser().parseFromString(form.body, 'text/html').body.textContent ?? '' : form.body
-  const hasImage = htmlMode.value && /<img\b/i.test(form.body)
+  // La signature seule ne fait pas un message.
+  let text = ''
+  let hasImage = false
+  editor.value?.state.doc.forEach(node => {
+    if (node.type.name === 'signature') return
+    text += node.textContent
+    node.descendants(n => { if (n.type.name === 'image') hasImage = true })
+  })
   return !form.to.trim() && !form.cc.trim() && !form.bcc.trim() && !form.subject.trim()
     && !text.trim() && !hasImage && !attachments.value.length
 }
