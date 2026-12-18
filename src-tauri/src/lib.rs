@@ -21,6 +21,7 @@ mod drafts;
 mod contacts;
 mod ldap;
 mod carddav;
+mod secret;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]

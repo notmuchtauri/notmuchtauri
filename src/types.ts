@@ -322,6 +322,8 @@ export interface LdapConfig {
   base_dn: string
   bind_dn?: string | null
   bind_password?: string | null
+  /** Commande qui affiche le mot de passe (remplace bind_password). */
+  bind_password_command?: string | null
   /** Filtre avec {q} à la place de la saisie ; vide : filtre par défaut. */
   filter?: string | null
   /** StartTLS pour une URL ldap:// (vrai par défaut). */
@@ -343,6 +345,8 @@ export interface CardDavConfig {
   url: string
   username: string
   password?: string | null
+  /** Commande qui affiche le mot de passe (remplace password). */
+  password_command?: string | null
   addressbook_url?: string | null
 }
 
