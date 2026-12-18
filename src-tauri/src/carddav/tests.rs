@@ -154,6 +154,7 @@ fn config(url: &str) -> CardDavConfig {
         url: url.into(),
         username: "alice".into(),
         password: Some("secret".into()),
+        password_command: None,
         addressbook_url: Some(format!("{url}{BOOK}")),
     }
 }
@@ -252,6 +253,26 @@ async fn two_way_sync_with_conflicts_and_deletions() {
     assert_eq!(r.received, 1, "{r:?}");
     assert!(read(&dir, "dan b.vcf").contains("FN:Dan"));
     assert_eq!(sync_dir(&cfg, &dir).await.unwrap(), SyncReport::default());
+}
+
+#[tokio::test]
+async fn password_from_a_command_is_retried_once_when_refused() {
+    let env = crate::test_support::isolated_home("carddav-passcmd");
+    let (url, server) = start();
+    // Premier appel : mauvais mot de passe (gardé en cache) ; le suivant, le bon.
+    let marker = env.dir.join("deja");
+    let command = format!("if [ -f '{0}' ]; then printf 'secret\\n'; else touch '{0}'; printf 'faux'; fi", marker.display());
+    let cfg = CardDavConfig { password: Some("ignoré".into()), password_command: Some(command), ..config(&url) };
+    let books = discover(&cfg).await.unwrap();
+    assert_eq!(books.len(), 1);
+    let unauthorized = server.lock().unwrap().requests.len();
+    // Le bon mot de passe est maintenant en mémoire : plus de nouvel essai.
+    sync_dir(&cfg, &env.dir.join("contacts")).await.unwrap();
+    assert!(server.lock().unwrap().requests.len() > unauthorized);
+
+    let failing = CardDavConfig { password_command: Some("exit 1".into()), ..config(&url) };
+    let err = discover(&failing).await.unwrap_err();
+    assert!(err.contains("commande du mot de passe a échoué"), "{err}");
 }
 
 #[test]

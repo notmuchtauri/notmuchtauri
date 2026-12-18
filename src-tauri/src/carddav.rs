@@ -39,6 +39,9 @@ pub struct CardDavConfig {
     pub username: String,
     #[serde(default)]
     pub password: Option<String>,
+    /// Commande qui affiche le mot de passe (remplace `password`).
+    #[serde(default)]
+    pub password_command: Option<String>,
     /// Carnet choisi après « Découvrir ».
     #[serde(default)]
     pub addressbook_url: Option<String>,
@@ -131,7 +134,7 @@ struct Reply {
 }
 
 impl Dav {
-    fn new(cfg: &CardDavConfig) -> Result<Self, String> {
+    fn new(cfg: &CardDavConfig, password: String) -> Result<Self, String> {
         let client = reqwest::Client::builder()
             .timeout(TIMEOUT)
             .connect_timeout(Duration::from_secs(10))
@@ -139,7 +142,7 @@ impl Dav {
             .user_agent("NotmuchTauri-CardDAV")
             .build()
             .map_err(|e| e.to_string())?;
-        Ok(Dav { client, username: cfg.username.trim().to_string(), password: cfg.password.clone().unwrap_or_default() })
+        Ok(Dav { client, username: cfg.username.trim().to_string(), password })
     }
 
     async fn send(&self, method: &str, url: &Url, headers: &[(&str, &str)], body: Option<Vec<u8>>) -> Result<Reply, String> {
@@ -166,7 +169,7 @@ impl Dav {
             body.extend_from_slice(&chunk);
         }
         if status == StatusCode::UNAUTHORIZED {
-            return Err("Identifiant ou mot de passe refusé par le serveur CardDAV.".into());
+            return Err(AUTH_REFUSED.into());
         }
         Ok(Reply { status, etag, location, body })
     }
@@ -334,9 +337,32 @@ fn first_href(r: &[DavResponse], prop: &str) -> Option<String> {
     r.iter().find_map(|x| x.props.get(prop).and_then(|v| v.hrefs.first().cloned()))
 }
 
+const AUTH_REFUSED: &str = "Identifiant ou mot de passe refusé par le serveur CardDAV.";
+
+/// Mot de passe (enregistré ou donné par la commande) puis `f` ; si le serveur
+/// le refuse et qu'il vient d'une commande, elle est relancée une fois.
+async fn with_password<T, F, Fut>(cfg: &CardDavConfig, f: F) -> Result<T, String>
+where
+    F: Fn(String) -> Fut,
+    Fut: std::future::Future<Output = Result<T, String>>,
+{
+    let command = cfg.password_command.as_deref();
+    let password = crate::secret::resolve(cfg.password.as_deref(), command).await?;
+    match f(password).await {
+        Err(e) if e == AUTH_REFUSED && crate::secret::forget(command) => {
+            f(crate::secret::resolve(None, command).await?).await
+        }
+        other => other,
+    }
+}
+
 /// Carnets du compte, à partir de l'adresse du serveur ou d'un carnet.
 pub async fn discover(cfg: &CardDavConfig) -> Result<Vec<AddressBook>, String> {
-    let dav = Dav::new(cfg)?;
+    with_password(cfg, |password| discover_with(cfg, password)).await
+}
+
+async fn discover_with(cfg: &CardDavConfig, password: String) -> Result<Vec<AddressBook>, String> {
+    let dav = Dav::new(cfg, password)?;
     let mut start = check_url(&cfg.url)?;
     const PROPS: &str = "<d:current-user-principal/><d:resourcetype/><d:displayname/><card:addressbook-home-set/>";
     if start.path() == "/" || start.path().is_empty() {
@@ -681,6 +707,10 @@ impl Sync<'_> {
 
 /// Synchronise le dossier `dir` avec le carnet de `cfg`.
 pub async fn sync_dir(cfg: &CardDavConfig, dir: &Path) -> Result<SyncReport, String> {
+    with_password(cfg, |password| sync_once(cfg, dir, password)).await
+}
+
+async fn sync_once(cfg: &CardDavConfig, dir: &Path, password: String) -> Result<SyncReport, String> {
     let book_url = cfg.addressbook_url.as_deref().ok_or("Choisissez un carnet (« Découvrir »).")?;
     let book = as_collection(check_url(book_url)?);
     let mut state = load_state(dir);
@@ -688,7 +718,7 @@ pub async fn sync_dir(cfg: &CardDavConfig, dir: &Path) -> Result<SyncReport, Str
         // Autre carnet : on repart de zéro (les fiches sont reliées par UID).
         state = State { addressbook: book.to_string(), items: BTreeMap::new() };
     }
-    let mut sync = Sync { dav: Dav::new(cfg)?, book, dir, state, report: SyncReport::default() };
+    let mut sync = Sync { dav: Dav::new(cfg, password)?, book, dir, state, report: SyncReport::default() };
     let result = sync.run().await;
     // L'état est enregistré même après une erreur : ce qui a été fait reste acquis.
     if result.is_ok() || !sync.state.items.is_empty() {

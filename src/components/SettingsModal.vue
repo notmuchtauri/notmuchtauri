@@ -119,7 +119,12 @@
                       <input v-model="ldap.bind_dn" type="text" class="form-input" autocomplete="off" data-ldap-bind-dn />
                     </label>
                     <label class="block text-xs text-gray-600 dark:text-zinc-400">Mot de passe
-                      <input v-model="ldap.bind_password" type="password" class="form-input" autocomplete="new-password" data-ldap-password />
+                      <input v-model="ldap.bind_password" type="password" class="form-input disabled:opacity-50" autocomplete="new-password"
+                        :disabled="!!ldap.bind_password_command.trim()" :placeholder="ldap.bind_password_command.trim() ? 'donné par la commande' : ''" data-ldap-password />
+                    </label>
+                    <label class="block text-xs text-gray-600 dark:text-zinc-400 md:col-span-2">Ou commande qui affiche le mot de passe (comme PassCmd de mbsync)
+                      <input v-model="ldap.bind_password_command" type="text" class="form-input font-mono text-xs" autocomplete="off"
+                        placeholder="gpg2 -q --for-your-eyes-only --no-tty -d ~/mail/annuaire.gpg" data-ldap-password-command />
                     </label>
                   </div>
                   <label class="block text-xs text-gray-600 dark:text-zinc-400">Filtre ({q} = texte saisi, échappé ; vide : filtre par défaut)
@@ -136,7 +141,7 @@
                     </button>
                     <span v-if="ldapResult" class="text-xs" :class="ldapResult.ok ? 'text-green-700 dark:text-green-400' : 'text-red-600 dark:text-red-400'" data-ldap-result>{{ ldapResult.text }}</span>
                   </div>
-                  <p class="text-xs text-gray-500 dark:text-zinc-400">Le mot de passe est enregistré dans config.json (lisible par vous seul).</p>
+                  <p class="text-xs text-gray-500 dark:text-zinc-400">Le mot de passe est enregistré dans config.json (lisible par vous seul), sauf avec une commande : il est alors demandé à la commande et gardé en mémoire pendant la session.</p>
                 </fieldset>
                 <fieldset class="md:col-span-2 border border-gray-200 dark:border-zinc-700 rounded-md p-3 space-y-2" data-setting-carddav>
                   <legend class="px-1 text-sm font-medium text-gray-700 dark:text-zinc-300">Synchronisation CardDAV</legend>
@@ -152,7 +157,8 @@
                       <input v-model="carddav.username" type="text" class="form-input" autocomplete="off" data-carddav-user />
                     </label>
                     <label class="block text-xs text-gray-600 dark:text-zinc-400">Mot de passe (d'application de préférence)
-                      <input v-model="carddav.password" type="password" class="form-input" autocomplete="new-password" data-carddav-password />
+                      <input v-model="carddav.password" type="password" class="form-input disabled:opacity-50" autocomplete="new-password"
+                        :disabled="!!carddav.password_command.trim()" :placeholder="carddav.password_command.trim() ? 'donné par la commande' : ''" data-carddav-password />
                     </label>
                     <div class="flex items-end">
                       <button type="button" class="px-2 py-1.5 text-xs rounded border border-gray-300 hover:bg-gray-100 dark:border-zinc-700 dark:hover:bg-zinc-800 dark:text-zinc-200 disabled:opacity-50"
@@ -160,6 +166,10 @@
                         {{ carddavDiscovering ? 'Recherche…' : 'Découvrir les carnets' }}
                       </button>
                     </div>
+                    <label class="block text-xs text-gray-600 dark:text-zinc-400 md:col-span-3">Ou commande qui affiche le mot de passe (comme PassCmd de mbsync)
+                      <input v-model="carddav.password_command" type="text" class="form-input font-mono text-xs" autocomplete="off"
+                        placeholder="gpg2 -q --for-your-eyes-only --no-tty -d ~/mail/zimbra.gpg" data-carddav-password-command />
+                    </label>
                   </div>
                   <label v-if="carddavBooks.length || carddav.addressbook_url" class="block text-xs text-gray-600 dark:text-zinc-400">Carnet synchronisé
                     <select v-model="carddav.addressbook_url" class="form-input" data-carddav-book>
@@ -171,7 +181,7 @@
                   <p v-if="carddavMessage" class="text-xs" :class="carddavMessage.ok ? 'text-green-700 dark:text-green-400' : 'text-red-600 dark:text-red-400'" data-carddav-message>{{ carddavMessage.text }}</p>
                   <p class="text-xs text-gray-500 dark:text-zinc-400">
                     Synchronisation au démarrage puis toutes les 15 minutes, dans les deux sens. Une fiche modifiée des deux côtés garde la version du serveur ;
-                    la vôtre est copiée dans le sous-dossier « conflicts » du dossier des contacts. HTTPS obligatoire. Le mot de passe est enregistré dans config.json (lisible par vous seul).
+                    la vôtre est copiée dans le sous-dossier « conflicts » du dossier des contacts. HTTPS obligatoire. Le mot de passe est enregistré dans config.json (lisible par vous seul), sauf avec une commande : il est alors demandé à la commande et gardé en mémoire pendant la session.
                   </p>
                 </fieldset>
                 <div class="md:col-span-2" data-setting-remote-images>
@@ -387,8 +397,8 @@ const signatureBelowQuote = ref(false);
 
 // --- Annuaire LDAP ---
 const LDAP_DEFAULT_FILTER = '(&(mail=*)(|(cn=*{q}*)(displayName=*{q}*)(givenName={q}*)(sn={q}*)(mail={q}*)))';
-interface LdapForm { enabled: boolean; url: string; base_dn: string; bind_dn: string; bind_password: string; filter: string; starttls: boolean }
-const ldap = ref<LdapForm>({ enabled: false, url: '', base_dn: '', bind_dn: '', bind_password: '', filter: '', starttls: true });
+interface LdapForm { enabled: boolean; url: string; base_dn: string; bind_dn: string; bind_password: string; bind_password_command: string; filter: string; starttls: boolean }
+const ldap = ref<LdapForm>({ enabled: false, url: '', base_dn: '', bind_dn: '', bind_password: '', bind_password_command: '', filter: '', starttls: true });
 const ldapTesting = ref(false);
 const ldapResult = ref<{ ok: boolean; text: string } | null>(null);
 function ldapPayload(): LdapConfig | undefined {
@@ -399,13 +409,15 @@ function ldapPayload(): LdapConfig | undefined {
     url: f.url.trim(),
     base_dn: f.base_dn.trim(),
     bind_dn: f.bind_dn.trim() || undefined,
-    bind_password: f.bind_dn.trim() && f.bind_password ? f.bind_password : undefined,
+    // Avec une commande, aucun mot de passe n'est enregistré.
+    bind_password: f.bind_dn.trim() && f.bind_password && !f.bind_password_command.trim() ? f.bind_password : undefined,
+    bind_password_command: f.bind_dn.trim() && f.bind_password_command.trim() ? f.bind_password_command.trim() : undefined,
     filter: f.filter.trim() || undefined,
     starttls: f.starttls ? undefined : false,
   };
 }
 // --- Synchronisation CardDAV ---
-const carddav = ref({ enabled: false, url: '', username: '', password: '', addressbook_url: '' });
+const carddav = ref({ enabled: false, url: '', username: '', password: '', password_command: '', addressbook_url: '' });
 const carddavBooks = ref<CardDavAddressBook[]>([]);
 const carddavDiscovering = ref(false);
 const carddavMessage = ref<{ ok: boolean; text: string } | null>(null);
@@ -416,7 +428,9 @@ function carddavPayload(): CardDavConfig | undefined {
     enabled: f.enabled || undefined,
     url: f.url.trim(),
     username: f.username.trim(),
-    password: f.password || undefined,
+    // Avec une commande, aucun mot de passe n'est enregistré.
+    password: f.password_command.trim() ? undefined : f.password || undefined,
+    password_command: f.password_command.trim() || undefined,
     addressbook_url: f.addressbook_url || undefined,
   };
 }
@@ -485,13 +499,13 @@ const openModal = () => {
   const l = localConfig.value.ldap;
   ldap.value = {
     enabled: l?.enabled === true, url: l?.url ?? '', base_dn: l?.base_dn ?? '', bind_dn: l?.bind_dn ?? '',
-    bind_password: l?.bind_password ?? '', filter: l?.filter ?? '', starttls: l?.starttls !== false,
+    bind_password: l?.bind_password ?? '', bind_password_command: l?.bind_password_command ?? '', filter: l?.filter ?? '', starttls: l?.starttls !== false,
   };
   ldapResult.value = null;
   const c = localConfig.value.carddav;
   carddav.value = {
     enabled: c?.enabled === true, url: c?.url ?? '', username: c?.username ?? '',
-    password: c?.password ?? '', addressbook_url: c?.addressbook_url ?? '',
+    password: c?.password ?? '', password_command: c?.password_command ?? '', addressbook_url: c?.addressbook_url ?? '',
   };
   carddavBooks.value = [];
   carddavMessage.value = null;

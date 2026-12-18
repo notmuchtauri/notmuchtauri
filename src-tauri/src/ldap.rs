@@ -39,6 +39,9 @@ pub struct LdapConfig {
     pub bind_dn: Option<String>,
     #[serde(default)]
     pub bind_password: Option<String>,
+    /// Commande qui affiche le mot de passe (remplace `bind_password`).
+    #[serde(default)]
+    pub bind_password_command: Option<String>,
     /// Filtre avec `{q}` à la place de la saisie ; vide : `DEFAULT_FILTER`.
     #[serde(default)]
     pub filter: Option<String>,
@@ -121,7 +124,31 @@ pub fn to_entry(entry: &SearchEntry) -> Option<DirectoryEntry> {
     Some(DirectoryEntry { dn: entry.dn.clone(), name, emails, phones, org, title: first(entry, "title") })
 }
 
-async fn connect(cfg: &LdapConfig) -> Result<ldap3::Ldap, String> {
+const AUTH_REFUSED: &str = "Authentification refusée par l'annuaire";
+
+/// Mot de passe (enregistré ou donné par la commande, hors du délai de la
+/// recherche : gpg peut demander de déverrouiller la clé) puis `f` ; si
+/// l'annuaire le refuse et qu'il vient d'une commande, elle est relancée une fois.
+async fn with_password<T, F, Fut>(cfg: &LdapConfig, f: F) -> Result<T, String>
+where
+    F: Fn(String) -> Fut,
+    Fut: std::future::Future<Output = Result<T, String>>,
+{
+    let anonymous = cfg.bind_dn.as_deref().map(str::trim).unwrap_or("").is_empty();
+    if anonymous {
+        return f(String::new()).await;
+    }
+    let command = cfg.bind_password_command.as_deref();
+    let password = crate::secret::resolve(cfg.bind_password.as_deref(), command).await?;
+    match f(password).await {
+        Err(e) if e.starts_with(AUTH_REFUSED) && crate::secret::forget(command) => {
+            f(crate::secret::resolve(None, command).await?).await
+        }
+        other => other,
+    }
+}
+
+async fn connect(cfg: &LdapConfig, password: &str) -> Result<ldap3::Ldap, String> {
     let url = check_url(&cfg.url)?;
     let plain = url.to_ascii_lowercase().starts_with("ldap://");
     let settings = LdapConnSettings::new()
@@ -134,17 +161,17 @@ async fn connect(cfg: &LdapConfig) -> Result<ldap3::Ldap, String> {
     let bind_dn = cfg.bind_dn.as_deref().map(str::trim).unwrap_or("");
     if !bind_dn.is_empty() {
         ldap.with_timeout(TIMEOUT)
-            .simple_bind(bind_dn, cfg.bind_password.as_deref().unwrap_or(""))
+            .simple_bind(bind_dn, password)
             .await
             .and_then(|r| r.success())
-            .map_err(|e| format!("Authentification refusée par l'annuaire : {e}"))?;
+            .map_err(|e| format!("{AUTH_REFUSED} : {e}"))?;
     }
     Ok(ldap)
 }
 
-async fn search_uncached(cfg: &LdapConfig, query: &str, limit: usize) -> Result<Vec<DirectoryEntry>, String> {
+async fn search_uncached(cfg: &LdapConfig, query: &str, limit: usize, password: &str) -> Result<Vec<DirectoryEntry>, String> {
     let filter = build_filter(cfg.filter.as_deref(), query)?;
-    let mut ldap = connect(cfg).await?;
+    let mut ldap = connect(cfg, password).await?;
     let limit = limit.clamp(1, MAX_RESULTS);
     let result = ldap
         .with_search_options(SearchOptions::new().sizelimit(limit as i32))
@@ -178,9 +205,12 @@ pub async fn search(cfg: &LdapConfig, query: &str, limit: usize) -> Result<Vec<D
             return Ok(hits.clone());
         }
     }
-    let hits = tokio::time::timeout(TIMEOUT + Duration::from_secs(1), search_uncached(cfg, query, limit))
-        .await
-        .map_err(|_| "L'annuaire n'a pas répondu à temps.".to_string())??;
+    let hits = with_password(cfg, |password| async move {
+        tokio::time::timeout(TIMEOUT + Duration::from_secs(1), search_uncached(cfg, query, limit, &password))
+            .await
+            .map_err(|_| "L'annuaire n'a pas répondu à temps.".to_string())?
+    })
+    .await?;
     let mut map = cache().lock().unwrap_or_else(|e| e.into_inner());
     map.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
     if map.len() >= CACHE_MAX {
@@ -222,8 +252,8 @@ pub async fn test(cfg: &LdapConfig) -> Result<String, String> {
         return Err("Indiquez la base de recherche (base DN).".into());
     }
     build_filter(cfg.filter.as_deref(), "test")?;
-    let run = async {
-        let mut ldap = connect(cfg).await?;
+    let run = |password: String| async move {
+        let mut ldap = connect(cfg, &password).await?;
         let result = ldap
             .with_timeout(TIMEOUT)
             .search(cfg.base_dn.trim(), Scope::Base, "(objectClass=*)", vec!["1.1"])
@@ -235,9 +265,12 @@ pub async fn test(cfg: &LdapConfig) -> Result<String, String> {
         }
         Ok(format!("Connexion réussie, base « {} » trouvée.", cfg.base_dn.trim()))
     };
-    tokio::time::timeout(TIMEOUT + Duration::from_secs(1), run)
-        .await
-        .map_err(|_| "L'annuaire n'a pas répondu à temps.".to_string())?
+    with_password(cfg, |password| async move {
+        tokio::time::timeout(TIMEOUT + Duration::from_secs(1), run(password))
+            .await
+            .map_err(|_| "L'annuaire n'a pas répondu à temps.".to_string())?
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -375,6 +408,7 @@ mod tests {
             base_dn: "dc=test".into(),
             bind_dn: Some("cn=lecteur,dc=test".into()),
             bind_password: Some("secret".into()),
+            bind_password_command: None,
             filter: None,
             starttls: Some(false),
         }
@@ -397,6 +431,18 @@ mod tests {
         // Même requête : servie par le cache, sans nouvelle connexion.
         let again = search(&config(&url), "X*)(", 10).await.unwrap();
         assert_eq!(again, hits);
+    }
+
+    #[tokio::test]
+    async fn bind_password_from_a_command() {
+        let (url, server) = fake_server();
+        let cfg = LdapConfig { bind_password: None, bind_password_command: Some("printf 'secret\\n'".into()), ..config(&url) };
+        assert!(test(&cfg).await.unwrap().contains("Connexion réussie"));
+        drop(server);
+        let (url, _server) = fake_server();
+        let cfg = LdapConfig { bind_password_command: Some("echo 'pas de clé' >&2; exit 2".into()), ..config(&url) };
+        let err = test(&cfg).await.unwrap_err();
+        assert!(err.contains("pas de clé"), "{err}");
     }
 
     #[tokio::test]
