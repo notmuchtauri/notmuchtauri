@@ -170,8 +170,8 @@
 
               <!-- NOUVEAUX BOUTONS -->
               
-              <!-- Éditer comme nouveau (Icône Crayon/Document) -->
-              <button @click="editAsNew(message)"
+              <!-- Éditer comme nouveau : seulement pour un message envoyé depuis un des comptes -->
+              <button v-if="isOwnMessage" @click="editAsNew(message)" data-edit-as-new
                 class="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-gray-600 bg-white hover:bg-gray-100 dark:text-zinc-400 dark:bg-zinc-800 dark:hover:bg-zinc-700 rounded-md transition-colors border border-gray-300 dark:border-zinc-700">
                 <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
@@ -364,6 +364,7 @@ import InvitationCard from './InvitationCard.vue'
 import QuickReplies from './QuickReplies.vue'
 import EmailHtml from './EmailHtml.vue'
 import { mailZoom } from '../composables/useUiPrefs'
+import { isOwnAddress } from '../utils/ownAddress'
 
 const props = defineProps({
   message: {
@@ -426,6 +427,8 @@ const toggle = () => {
 }
 
 // --- Traduction (IA, à la demande) ---
+/** Message envoyé par l'un des comptes de l'application (« Éditer comme nouveau »). */
+const isOwnMessage = computed(() => isOwnAddress(props.message.from, config()?.accounts))
 const hasLlm = computed(() => !!config()?.llm?.api_url && !!config()?.llm?.model)
 const translation = ref<{ text: string; language: string; truncated: boolean } | null>(null)
 const translating = ref(false)
