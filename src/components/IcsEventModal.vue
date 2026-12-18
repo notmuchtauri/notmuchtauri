@@ -191,34 +191,17 @@ const canSubmit = computed(() => {
   return true
 })
 
-// Génère la chaîne formatée au standard iCalendar (RFC 5545)
-const generateIcsString = () => {
-  // Convertir le format de date (YYYY-MM-DDTHH:mm -> YYYYMMDDTHHMMSSZ) en UTC
-  const formatIcsDate = (dateString: string) => {
-    const d = new Date(dateString)
-    return d.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z'
-  }
-
-  // Échapper les sauts de ligne pour iCalendar
-  const safeDesc = form.value.description.replace(/\n/g, '\\n')
-
-  return `BEGIN:VCALENDAR
-VERSION:2.0
-PRODID:-//NotmuchTauri//MUA//FR
-CALSCALE:GREGORIAN
-METHOD:REQUEST
-BEGIN:VEVENT
-DTSTAMP:${formatIcsDate(new Date().toISOString())}
-DTSTART:${formatIcsDate(form.value.startDate)}
-DTEND:${formatIcsDate(form.value.endDate)}
-SUMMARY:${form.value.summary}
-LOCATION:${form.value.location}
-DESCRIPTION:${safeDesc}
-UID:${crypto.randomUUID()}@notmuchtauri
-STATUS:CONFIRMED
-END:VEVENT
-END:VCALENDAR`
-}
+/**
+ * Événement envoyé au backend, qui écrit le .ics (RFC 5545 : échappement,
+ * CRLF, lignes repliées, organisateur). Dates en UTC ISO-8601.
+ */
+const eventPayload = () => ({
+  summary: form.value.summary,
+  location: form.value.location || null,
+  description: form.value.description,
+  start: new Date(form.value.startDate).toISOString(),
+  end: new Date(form.value.endDate).toISOString(),
+})
 
 const submitIcs = async () => {
   isSending.value = true
@@ -233,14 +216,13 @@ const submitIcs = async () => {
     recipients = getAllRecipients()
   }
 
-  const icsContent = generateIcsString()
 
   try {
     await invoke('send_ics_email', {
       toAddresses: recipients,
       subject: `Invitation : ${form.value.summary}`,
       body: "Veuillez trouver ci-joint l'invitation à l'événement.\n\n" + form.value.description,
-      icsContent: icsContent, 
+      event: eventPayload(), 
       sentfolder: config()?.default_sent_folder || "Sent"
     })
 

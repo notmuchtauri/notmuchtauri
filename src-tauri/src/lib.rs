@@ -326,7 +326,7 @@ async fn send_ics_email(
     to_addresses: Vec<String>,
     subject: &str,
     body: &str,
-    ics_content: &str,
+    event: ics::NewEvent,
     sentfolder: &str,
 ) -> Result<(), String> {
     // Sent from the default account (the From header was a placeholder before),
@@ -339,7 +339,16 @@ async fn send_ics_email(
         .or_else(|| accounts.first())
         .filter(|a| !a.email.is_empty())
         .ok_or("Aucun compte configuré pour envoyer l'invitation")?;
-    let ics = ics::with_organizer(ics_content, &account.email);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?;
+    let uid = format!("{:x}-{:x}@notmuchtauri", now.as_nanos(), {
+        use std::hash::{BuildHasher, Hasher};
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u128(now.as_nanos());
+        h.finish()
+    });
+    let ics = ics::build_request(&event, &account.email, &uid, &ics::utc_stamp(now.as_secs()))?;
     MSMTPWrapper::send_ics_email(
         to_addresses,
         subject,
