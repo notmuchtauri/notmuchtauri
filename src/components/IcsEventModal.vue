@@ -52,12 +52,15 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label class="block text-xs text-gray-500 mb-1 dark:text-zinc-400">Début</label>
-              <input v-model="form.startDate" type="datetime-local" class="form-input text-sm py-1.5" />
+              <DateTimeField :model-value="form.startDate" label="Début" @update:model-value="moveStart" />
             </div>
             <div>
               <label class="block text-xs text-gray-500 mb-1 dark:text-zinc-400">Fin</label>
-              <input v-model="form.endDate" type="datetime-local" class="form-input text-sm py-1.5" />
+              <DateTimeField v-model="form.endDate" label="Fin" />
             </div>
+            <p v-if="endBeforeStart" role="alert" data-date-error class="sm:col-span-2 -mt-2 text-xs text-red-600 dark:text-red-400">
+              La fin doit être après le début.
+            </p>
             <div class="sm:col-span-2">
               <label class="block text-xs text-gray-500 mb-1 dark:text-zinc-400">Lieu (Location)</label>
               <input v-model="form.location" type="text" class="form-input text-sm py-1.5" placeholder="Visio, Bureau..." />
@@ -91,6 +94,7 @@
 import { ref, watch, computed, PropType, inject } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import type { MessageDto, AppConfig } from '../types'
+import DateTimeField from './DateTimeField.vue'
 
 const props = defineProps({
   isOpen: Boolean,
@@ -156,6 +160,21 @@ watch(() => props.isOpen, (newVal) => {
 
 const close = () => emit('close')
 
+/** `YYYY-MM-DDTHH:mm` en heure locale. */
+const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+
+// Quand l'utilisateur déplace le début, la fin suit : la durée est conservée.
+const moveStart = (start: string) => {
+  const previous = form.value.startDate
+  form.value.startDate = start
+  const shift = new Date(start).getTime() - new Date(previous).getTime()
+  const end = new Date(form.value.endDate).getTime()
+  if (Number.isFinite(shift) && Number.isFinite(end) && shift) form.value.endDate = toLocalInput(new Date(end + shift))
+}
+
+const endBeforeStart = computed(() =>
+  !!form.value.startDate && !!form.value.endDate && new Date(form.value.endDate) <= new Date(form.value.startDate))
+
 // Extraction des destinataires du mail original (To + Cc)
 const getAllRecipients = (): string[] => {
   if (!props.message) return []
@@ -168,6 +187,7 @@ const participantsCount = computed(() => getAllRecipients().length)
 const canSubmit = computed(() => {
   if (form.value.recipientMode === 'config' && !config()?.calendaremail) return false
   if (!form.value.summary || !form.value.startDate || !form.value.endDate) return false
+  if (endBeforeStart.value) return false
   return true
 })
 
