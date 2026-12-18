@@ -72,6 +72,9 @@ pub struct AppConfig {
     /// Dossier des contacts (vCards, un fichier par contact). Vide : dossier par défaut.
     #[serde(default)]
     pub contacts_dir: Option<String>,
+    /// Annuaire LDAP consulté par la complétion et l'onglet Contacts.
+    #[serde(default)]
+    pub ldap: Option<crate::ldap::LdapConfig>,
     /// Senders whose remote images are always loaded (lower-case addresses).
     #[serde(default)]
     pub trusted_image_senders: Option<Vec<String>>,
@@ -119,6 +122,7 @@ impl Default for AppConfig {
             remote_images: None,
             signature_below_quote: None,
             contacts_dir: None,
+            ldap: None,
             trusted_image_senders: None,
         }
     }

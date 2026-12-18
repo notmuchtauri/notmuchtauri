@@ -38,6 +38,25 @@
         <li v-if="!filtered.length" class="px-3 py-4 text-gray-500 dark:text-zinc-400">
           {{ contacts.length ? 'Aucun contact ne correspond.' : 'Aucun contact. Crée-en un ou importe un fichier .vcf.' }}
         </li>
+        <template v-if="directory.state !== 'off'">
+          <li class="px-3 pt-3 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-zinc-400" data-directory>
+            Annuaire
+            <span v-if="directory.state === 'loading'" class="font-normal normal-case">· recherche…</span>
+          </li>
+          <li v-if="directory.error" class="px-3 py-1 text-xs text-red-600 dark:text-red-400" data-directory-error>{{ directory.error }}</li>
+          <li v-else-if="directory.state === 'done' && !directoryHits.length" class="px-3 py-1 text-xs text-gray-500 dark:text-zinc-400">
+            Personne d'autre dans l'annuaire.
+          </li>
+          <li v-for="p in directoryHits" :key="p.dn" data-directory-row
+            class="px-3 py-2 border-b border-gray-100 dark:border-zinc-900">
+            <div class="font-medium text-gray-800 dark:text-zinc-100 truncate">{{ p.name || p.emails[0] }}</div>
+            <div class="text-xs text-gray-500 dark:text-zinc-400 truncate">{{ [p.emails[0], p.org].filter(Boolean).join(' · ') }}</div>
+            <div class="mt-1 flex gap-2 text-xs">
+              <button type="button" class="text-blue-600 dark:text-blue-400" data-directory-add @click="addFromDirectory(p)">👤+ Ajouter aux contacts</button>
+              <button type="button" class="text-blue-600 dark:text-blue-400" @click="emit('compose', { to: recipientOf(p.name, p.emails[0]), subject: '', body: '' })">✉️ Écrire</button>
+            </div>
+          </li>
+        </template>
       </ul>
       <p class="p-3 text-[11px] text-gray-400 dark:text-zinc-500 break-all" :title="dir">
         Dossier : {{ dir }}
@@ -115,7 +134,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
-import type { Contact, ContactImportReport, Mailto } from '../types'
+import type { Contact, ContactImportReport, DirectoryEntry, Mailto } from '../types'
 import { contactsVersion, emptyContact, recipientOf } from '../utils/contacts'
 import { defaultDialogDir, defaultSavePath } from '../utils/dialogDir'
 
@@ -279,6 +298,47 @@ onMounted(async () => {
   dir.value = await invoke<string>('contacts_dir').catch(() => '')
   await load()
 })
+
+// --- Annuaire LDAP : cherché à partir de 3 caractères du filtre ---
+const directory = ref<{ state: 'off' | 'loading' | 'done'; hits: DirectoryEntry[]; error: string }>({ state: 'off', hits: [], error: '' })
+/** Résultats de l'annuaire qui ne sont pas déjà des contacts. */
+const directoryHits = computed(() => {
+  const known = new Set(contacts.value.flatMap(c => c.emails.map(e => e.toLowerCase())))
+  return directory.value.hits.filter(p => !p.emails.some(e => known.has(e.toLowerCase())))
+})
+let directoryTimer: ReturnType<typeof setTimeout> | undefined
+let directorySeq = 0
+watch(filter, q => {
+  clearTimeout(directoryTimer)
+  const seq = ++directorySeq
+  if (q.trim().length < 3) { directory.value = { state: 'off', hits: [], error: '' }; return }
+  directoryTimer = setTimeout(async () => {
+    directory.value = { ...directory.value, state: 'loading', error: '' }
+    try {
+      const hits = await invoke<DirectoryEntry[]>('ldap_search', { query: q.trim() })
+      if (seq === directorySeq) directory.value = { state: 'done', hits, error: '' }
+    } catch (e) {
+      if (seq !== directorySeq) return
+      // Pas d'annuaire configuré : la section reste cachée.
+      directory.value = String(e).includes('Aucun annuaire') ? { state: 'off', hits: [], error: '' } : { state: 'done', hits: [], error: String(e) }
+    }
+  }, 400)
+})
+
+async function addFromDirectory(p: DirectoryEntry) {
+  clearMessages()
+  try {
+    const saved = await invoke<Contact>('contact_save', {
+      contact: { ...emptyContact(), fullName: p.name, emails: [...p.emails], phones: [...p.phones], org: p.org, title: p.title },
+    })
+    notice.value = `${saved.fullName || saved.emails[0]} ajouté aux contacts.`
+    await load()
+    changed()
+    edit(saved)
+  } catch (e) {
+    error.value = String(e)
+  }
+}
 
 // Ajout depuis un message (« Ajouter aux contacts ») : la liste se recharge.
 watch(contactsVersion, load)
