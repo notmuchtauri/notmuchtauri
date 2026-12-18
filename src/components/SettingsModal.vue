@@ -229,6 +229,11 @@
                       <label class="block text-xs text-gray-500 dark:text-zinc-400 mb-1">Dossier d'envoi (Optionnel)</label>
                       <input v-model="acc.sent_folder" type="text" placeholder="ex: Sent" class="form-input text-sm py-1.5" />
                     </div>
+                    <div>
+                      <label class="block text-xs text-gray-500 dark:text-zinc-400 mb-1">Dossier des brouillons (Optionnel)</label>
+                      <input v-model="acc.drafts_folder" type="text" :placeholder="`ex: ${draftsFolderOf({ ...acc, drafts_folder: undefined }, localConfig.default_sent_folder)}`"
+                        class="form-input text-sm py-1.5" data-account-drafts-folder />
+                    </div>
                   </div>
                 </div>
               </div>
@@ -270,6 +275,7 @@ import type { AppConfig, HtmlDarkPref, RemoteImagesPref } from '../types';
 import TagRulesEditor from './TagRulesEditor.vue';
 import { density } from '../composables/useUiPrefs';
 import { isBlank, toDraft, toRule, type RuleDraft } from '../utils/tagRules';
+import { draftsFolderOf } from '../utils/drafts';
 
 
 const props = defineProps({
@@ -393,7 +399,8 @@ const saveConfig = async () => {
       accounts: localConfig.value.accounts?.map(acc => ({
         ...acc,
         id: acc.id.trim(),
-        sent_folder: acc.sent_folder || undefined
+        sent_folder: acc.sent_folder || undefined,
+        drafts_folder: acc.drafts_folder?.trim() || undefined
       })) || [],
       
       shortcuts: localConfig.value.shortcuts?.map(short => ({

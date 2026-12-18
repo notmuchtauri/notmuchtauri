@@ -227,110 +227,144 @@ pub fn body_multipart(body: String, is_html: bool, inline_images: Vec<InlineImag
     Ok(MultiPart::mixed().multipart(related))
 }
 
+/// Brouillon : Message-ID choisi et état de la fenêtre de rédaction
+/// (en-tête `X-NotmuchTauri-Draft`, voir `drafts`).
+pub struct DraftMeta {
+    pub message_id: String,
+    pub state: String,
+}
+
+/// En-tête portant l'état d'un brouillon ; ignoré des autres clients.
+#[derive(Clone)]
+struct DraftStateHeader(String);
+
+impl lettre::message::header::Header for DraftStateHeader {
+    fn name() -> lettre::message::header::HeaderName {
+        lettre::message::header::HeaderName::new_from_ascii_str(crate::drafts::DRAFT_HEADER)
+    }
+    fn parse(s: &str) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(Self(s.to_string()))
+    }
+    fn display(&self) -> lettre::message::header::HeaderValue {
+        lettre::message::header::HeaderValue::new(Self::name(), self.0.clone())
+    }
+}
+
+/// Construit le message MIME d'un envoi, ou d'un brouillon (`draft`) : celui-ci
+/// a son Message-ID et l'en-tête d'état, garde les adresses encore incomplètes
+/// hors de ses en-têtes (au lieu d'échouer) et peut n'avoir aucun destinataire.
+pub fn build_message(payload: EmailPayload, draft: Option<&DraftMeta>) -> Result<Message, String> {
+    let mut builder = with_thread_headers(
+        Message::builder().subject(payload.subject),
+        payload.in_reply_to.as_deref(),
+        payload.references.as_deref(),
+    );
+
+    let from: Option<lettre::message::Mailbox> = if payload.from.is_empty() {
+        None
+    } else {
+        Some(payload.from.parse().map_err(|e| format!("'From' invalide: {}", e))?)
+    };
+    if let Some(from) = &from {
+        builder = builder.from(from.clone());
+    }
+
+    for (field, list) in [("To", payload.to), ("Cc", payload.cc), ("Bcc", payload.bcc)] {
+        // Le Cci d'un brouillon est dans son état : lettre ne l'écrit pas dans les en-têtes.
+        if draft.is_some() && field == "Bcc" {
+            continue;
+        }
+        for addr in list {
+            let mailbox = match addr.parse() {
+                Ok(m) => m,
+                Err(_) if draft.is_some() => continue,
+                Err(e) => return Err(format!("'{field}' invalide: {e}")),
+            };
+            builder = match field {
+                "To" => builder.to(mailbox),
+                "Cc" => builder.cc(mailbox),
+                _ => builder.bcc(mailbox),
+            };
+        }
+    }
+
+    if let Some(meta) = draft {
+        let from = from.ok_or("Aucun compte d'expédition pour le brouillon.")?;
+        // Pas de destinataire obligatoire pour un brouillon : enveloppe explicite.
+        let envelope = lettre::address::Envelope::new(Some(from.email.clone()), vec![from.email])
+            .map_err(|e| e.to_string())?;
+        builder = builder
+            .message_id(Some(format!("<{}>", meta.message_id)))
+            .header(DraftStateHeader(meta.state.clone()))
+            .envelope(envelope);
+    }
+
+    // Corps (HTML, éventuellement avec images inline, ou texte brut)
+    let mut multipart = body_multipart(payload.body, payload.is_html, payload.inline_images)?;
+
+    // Pièces jointes
+    for att in payload.attachments {
+        let path = Path::new(&att.path);
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("fichier_joint")
+            .to_string();
+
+        if att.is_message {
+            // Transfert en pièce jointe : le message d'origine entier.
+            let raw = raw_message(&att.message_id)?;
+            multipart = multipart.singlepart(forwarded_message_part(raw, &att.path));
+            continue;
+        }
+
+        let mime_type = |name: &str| -> Result<lettre::message::header::ContentType, String> {
+            att.mime_type
+                .clone()
+                .unwrap_or_else(|| "application/octet-stream".to_string())
+                .parse()
+                .map_err(|_| format!("Type MIME invalide pour {}", name))
+        };
+
+        // std::fs directement : contourne les restrictions du frontend (Tauri fs scope).
+        if !att.is_part {
+            let content = fs::read(path)
+                .map_err(|e| format!("Erreur de lecture de la PJ ({}): {}", file_name, e))?;
+            multipart = multipart.singlepart(Attachment::new(file_name.clone()).body(content, mime_type(&file_name)?));
+        } else {
+            let output = Command::new("notmuch")
+                .args([
+                    "show",
+                    "--format=raw",
+                    &format!("--part={}", att.part_id),
+                    &format!("id:{}", att.message_id),
+                ])
+                .output()
+                .map_err(|e| format!("Erreur lors de l'appel à notmuch: {}", e))?;
+
+            if output.status.success() {
+                multipart = multipart.singlepart(Attachment::new(file_name.clone()).body(output.stdout, mime_type(&file_name)?));
+            }
+        }
+    }
+
+    builder
+        .multipart(multipart)
+        .map_err(|e| format!("Erreur de construction du mail: {}", e))
+}
+
 pub struct MSMTPWrapper;
 
 impl MSMTPWrapper {
     /// Builds the message and sends it, or queues it in the outbox when msmtp
     /// cannot reach the server.
     pub async fn send_email(payload: EmailPayload) -> Result<crate::outbox::Delivery, String> {
-        // 1. Initialisation du constructeur de mail
         let subject = payload.subject.clone();
-        let mut builder = with_thread_headers(
-            Message::builder().subject(payload.subject),
-            payload.in_reply_to.as_deref(),
-            payload.references.as_deref(),
-        );
-
-        if !payload.from.is_empty() {
-            builder = builder.from(
-                payload
-                    .from
-                    .parse()
-                    .map_err(|e| format!("'From' invalide: {}", e))?,
-            )
-        }
-
-        for addr in payload.to {
-            builder = builder.to(addr.parse().map_err(|e| format!("'To' invalide: {}", e))?);
-        }
-        for addr in payload.cc {
-            builder = builder.cc(addr.parse().map_err(|e| format!("'Cc' invalide: {}", e))?);
-        }
-        for addr in payload.bcc {
-            builder = builder.bcc(addr.parse().map_err(|e| format!("'Bcc' invalide: {}", e))?);
-        }
-
-        // 2. Construction du corps (HTML, éventuellement avec images inline, ou texte brut)
-        let mut multipart = body_multipart(payload.body, payload.is_html, payload.inline_images)?;
-
-        // 3. Ajout des pièces jointes
-        for att in payload.attachments {
-            let path = Path::new(&att.path);
-            let file_name = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("fichier_joint")
-                .to_string();
-
-            if att.is_message {
-                // Transfert en pièce jointe : le message d'origine entier.
-                let raw = raw_message(&att.message_id)?;
-                multipart = multipart.singlepart(forwarded_message_part(raw, &att.path));
-                continue;
-            }
-
-            // On utilise std::fs directement en Rust. Cela contourne les restrictions
-            // de sécurité du frontend (Tauri fs scope), ce qui est idéal ici.
-            if !att.is_part {
-                let content = fs::read(path)
-                    .map_err(|e| format!("Erreur de lecture de la PJ ({}): {}", file_name, e))?;
-
-                let mime_type = att
-                    .mime_type
-                    .unwrap_or_else(|| "application/octet-stream".to_string())
-                    .parse()
-                    .map_err(|_| format!("Type MIME invalide pour {}", file_name))?;
-
-                let attachment = Attachment::new(file_name).body(content, mime_type);
-                multipart = multipart.singlepart(attachment);
-            } else {
-                let output = Command::new("notmuch")
-                    .args([
-                        "show",
-                        "--format=raw",
-                        &format!("--part={}", att.part_id),
-                        &format!("id:{}", att.message_id),
-                    ])
-                    .output()
-                    .map_err(|e| format!("Erreur lors de l'appel à notmuch: {}", e))?;
-
-                if output.status.success() {
-                    let content = output.stdout;
-                    let mime_type = att
-                        .mime_type
-                        .unwrap_or_else(|| "application/octet-stream".to_string())
-                        .parse()
-                        .map_err(|_| format!("Type MIME invalide pour {}", file_name))?;
-
-                    let attachment = Attachment::new(file_name).body(content, mime_type);
-                    multipart = multipart.singlepart(attachment);
-                }
-            }
-        }
-
-        // 4. Génération du message MIME brut
-        let email = builder
-            .multipart(multipart)
-            .map_err(|e| format!("Erreur de construction du mail: {}", e))?;
-
+        let account = payload.account.clone();
+        let sent_folder = payload.sent_folder.clone();
+        let email = build_message(payload, None)?;
         let recipients = crate::outbox::envelope_of(&email);
-        crate::outbox::deliver(
-            &email.formatted(),
-            payload.account.as_deref(),
-            &recipients,
-            &payload.sent_folder,
-            &subject,
-        )
+        crate::outbox::deliver(&email.formatted(), account.as_deref(), &recipients, &sent_folder, &subject)
     }
 
     /// iTIP reply to an invitation: multipart/alternative with a short text and an
