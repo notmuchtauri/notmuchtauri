@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, provide, computed, nextTick } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import type { Message, FolderNode, AppConfig, MessageDto, SearchResult, ThreadDto, Mailto, OutboxEntry } from "./types";
+import type { Message, FolderNode, AppConfig, MessageDto, SearchResult, ThreadDto, Mailto, OutboxEntry, ReplyMode } from "./types";
+import { DRAFTS_QUERY } from "./utils/drafts";
 import ShortcutsHelp from "./components/ShortcutsHelp.vue";
 import InboxSummary from "./components/InboxSummary.vue";
 import MailingLists from "./components/MailingLists.vue";
@@ -238,7 +239,48 @@ function selectMessage(id: string) {
 
   selectedMessageId.value = null; // Reset to trigger re-render
   selectedMessageId.value = id;
+  if (searchQuery.value === DRAFTS_QUERY) { openThreadDraft(id); return; }
   openThread(id);
+}
+
+// --- Brouillons ---
+const draftCount = ref(0);
+let unlistenDrafts: UnlistenFn | null = null;
+async function refreshDraftCount() {
+  try { draftCount.value = await invoke<number>('draft_count'); } catch { /* indicateur seulement */ }
+}
+function showDrafts() {
+  selectedListTag.value = null;
+  currentPath.value = null;
+  searchQuery.value = DRAFTS_QUERY;
+  searchResetPage();
+}
+/** Rouvre un brouillon dans un onglet de rédaction (ou l'onglet qui l'édite déjà). */
+function openDraft(id: string, subject = '') {
+  const existing = openTabs.value.find(t => t.type === 'COMPOSE' && t.draftId === id);
+  if (existing) { activeTabId.value = existing.id; return; }
+  const newId = crypto.randomUUID();
+  openTabs.value.push({
+    id: newId, type: 'COMPOSE', replyMode: 'draft', draftId: id,
+    title: composeTitle('draft', subject), originalMessageId: '', isHtml: true, message: null,
+  });
+  activeTabId.value = newId;
+}
+provide('openDraft', openDraft);
+/** Dans la liste des brouillons : le brouillon le plus récent du fil, en rédaction. */
+async function openThreadDraft(threadId: string) {
+  try {
+    const threads = await invoke<ThreadDto[]>('get_message_details', { id: threadId, exclude: true });
+    const all: MessageDto[] = [];
+    const walk = (list: MessageDto[]) => list.forEach(m => { all.push(m); walk(m.replies); });
+    threads.forEach(t => walk(t.roots));
+    const draft = all.filter(m => m.tags.includes('draft') && !m.tags.includes('deleted'))
+      .sort((a, b) => b.timestamp - a.timestamp)[0];
+    if (draft) openDraft(draft.id, draft.subject);
+    else openThread(threadId);
+  } catch {
+    openThread(threadId);
+  }
 }
 
 
@@ -309,6 +351,11 @@ onMounted(async () => {
    // 2. Écoute l'événement émis par Rust
   refreshOutboxCount();
   unlistenOutbox = await listen("outbox-changed", refreshOutboxCount);
+  refreshDraftCount();
+  unlistenDrafts = await listen("drafts-changed", () => {
+    refreshDraftCount();
+    if (searchQuery.value === DRAFTS_QUERY) search();
+  });
   // Clic sur une notification de nouveau message : ouvrir le fil.
   unlistenOpenThread = await listen<string>("open-thread", (event) => {
     if (typeof event.payload === 'string' && event.payload) selectMessage(event.payload);
@@ -332,8 +379,10 @@ onMounted(async () => {
 interface Tab {
   id: string;
   type: 'VIEW' | 'COMPOSE' | 'SUMMARY' | 'OUTBOX';
-  replyMode: 'reply' | 'reply-all' | 'forward' | 'forward-attachment' | 'new' | 'editasnew' |'none';
+  replyMode: ReplyMode;
   title: string;
+  /** Brouillon édité par l'onglet de rédaction (Message-ID de sa dernière version). */
+  draftId?: string;
   threadId?: string; // For VIEW
   originalMessageId?: string; // For COMPOSE (to know who we are replying to)
   isHtml: boolean,
@@ -393,12 +442,12 @@ const openThreadId = computed(() => {
 
 /** Titre d'onglet de rédaction : préfixe du mode suivi du sujet. */
 function composeTitle(mode: Tab['replyMode'], subject: string): string {
-  const prefix = { reply: 'Re', 'reply-all': 'Re (tous)', forward: 'Tr', 'forward-attachment': 'Tr (PJ)', editasnew: 'Modifier', new: '', none: '' }[mode];
+  const prefix = { reply: 'Re', 'reply-all': 'Re (tous)', forward: 'Tr', 'forward-attachment': 'Tr (PJ)', editasnew: 'Modifier', draft: '📝 Brouillon', new: '', none: '' }[mode];
   const clean = subject?.trim() || 'Sans objet';
   return prefix ? `${prefix} : ${clean}` : clean;
 }
 
-const openReply = (message: MessageDto, subject: string, replyMode: 'reply' | 'reply-all' | 'forward' | 'forward-attachment' | 'editasnew'| 'new' | 'none',
+const openReply = (message: MessageDto, subject: string, replyMode: ReplyMode,
   initialText?: string
 ) => {
   const newId = crypto.randomUUID();
@@ -498,7 +547,8 @@ const handleRowClick = (event: MouseEvent, msg: any, index: number) => {
 
     // On met à jour l'ID du message à lire dans le volet 3
     selectedMessageId.value = msg.id;
-    openThread(msg.id, true);
+    if (searchQuery.value === DRAFTS_QUERY) openThreadDraft(msg.id);
+    else openThread(msg.id, true);
   }
 
   // On remplace le Set pour déclencher la réactivité Vue
@@ -533,6 +583,7 @@ onUnmounted(() => {
   document.removeEventListener('click', closeContextMenu);
   unlistenOpenThread?.();
   unlistenOutbox?.();
+  unlistenDrafts?.();
   if (unlistenMailSync) {
     unlistenMailSync();
   }  
@@ -830,6 +881,12 @@ async function scrollToSelectedMessage() {
 
         <div class="flex-1 overflow-y-auto">
           <FolderTree :nodes="folderTree" :selected-path="currentPath" :counts="unreadCounts" @folder-selected="onFolderSelected" />
+          <button type="button" data-drafts-entry
+            class="mx-3 mt-2 w-[calc(100%-1.5rem)] flex items-center gap-2 px-2 py-1.5 text-xs rounded-md hover:bg-gray-100 dark:hover:bg-zinc-800"
+            :class="searchQuery === DRAFTS_QUERY ? 'bg-blue-50 text-blue-700 dark:bg-zinc-800 dark:text-blue-300' : 'text-gray-700 dark:text-zinc-300'"
+            title="Brouillons enregistrés (dossier Drafts des comptes)" @click="showDrafts">
+            📝 Brouillons<span v-if="draftCount" class="ml-auto font-medium">{{ draftCount }}</span>
+          </button>
           <button v-if="outboxCount" type="button" data-outbox-indicator
             class="mx-3 mt-2 w-[calc(100%-1.5rem)] flex items-center gap-2 px-2 py-1.5 text-xs rounded-md border"
             :class="outboxStopped ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-900/30 dark:text-red-300' : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-900/30 dark:text-amber-300'"
@@ -1100,6 +1157,8 @@ async function scrollToSelectedMessage() {
               :isHtml="tab.isHtml" 
               :message-id="tab.originalMessageId!" 
               :tabs-id="tab.id" 
+              :draft-id="tab.draftId"
+              @draft-saved="(tabId: string, draftId: string) => { const t = openTabs.find(x => x.id === tabId); if (t) t.draftId = draftId }"
             />
           </div>
         </template>

@@ -17,6 +17,7 @@ mod outbox;
 mod mailing_lists;
 mod previews;
 mod folder_counts;
+mod drafts;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -199,6 +200,57 @@ async fn send_email(app: tauri::AppHandle, mut payload: EmailPayload) -> Result<
         }
     }
     Ok(outcome)
+}
+
+/// Saves the compose window as a draft in notmuch (`folder`, the account's
+/// Drafts), then removes the previous version; returns the new draft.
+#[tauri::command]
+async fn draft_save<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    payload: EmailPayload,
+    state: drafts::DraftState,
+    folder: String,
+    previous_id: Option<String>,
+) -> Result<drafts::SavedDraft, String> {
+    use tauri::Emitter;
+    let saved = tauri::async_runtime::spawn_blocking(move || -> Result<drafts::SavedDraft, String> {
+        drafts::validate_folder(&folder)?;
+        let meta = msmtp::DraftMeta { message_id: drafts::new_message_id(), state: drafts::encode_state(&state) };
+        // Construit d'abord : les pièces jointes peuvent venir de la version précédente.
+        let email = msmtp::build_message(payload, Some(&meta))?;
+        drafts::insert(&email.formatted(), &folder)?;
+        if let Some(previous) = previous_id.filter(|p| !p.is_empty()) {
+            if let Err(e) = drafts::remove(&previous) {
+                eprintln!("Ancien brouillon {previous} non retiré : {e}");
+            }
+        }
+        Ok(drafts::SavedDraft { message: drafts::show(&meta.message_id)?, id: meta.message_id })
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let _ = app.emit("drafts-changed", ());
+    Ok(saved)
+}
+
+/// A draft to reopen: the message and the compose window state.
+#[tauri::command]
+async fn draft_load(id: String) -> Result<drafts::LoadedDraft, String> {
+    tauri::async_runtime::spawn_blocking(move || drafts::load(&id)).await.map_err(|e| e.to_string())?
+}
+
+/// Deletes a draft (sent, or discarded by the user).
+#[tauri::command]
+async fn draft_delete<R: tauri::Runtime>(app: tauri::AppHandle<R>, id: String) -> Result<(), String> {
+    use tauri::Emitter;
+    tauri::async_runtime::spawn_blocking(move || drafts::remove(&id)).await.map_err(|e| e.to_string())??;
+    let _ = app.emit("drafts-changed", ());
+    Ok(())
+}
+
+/// Number of drafts (sidebar).
+#[tauri::command]
+async fn draft_count() -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(drafts::count).await.map_err(|e| e.to_string())?
 }
 
 /// Messages waiting in the outbox.
@@ -833,6 +885,10 @@ pub fn run() {
             mailing_lists,
             set_list_favorite,
             set_image_sender_trusted,
+            draft_save,
+            draft_load,
+            draft_delete,
+            draft_count,
             natural_search,
             translate_message,
             outbox_list,

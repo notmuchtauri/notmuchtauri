@@ -11,6 +11,10 @@ pub struct AccountConfig {
     pub label: String,
     pub email: String,
     pub sent_folder: Option<String>,
+    /// Brouillons (relatif à la racine notmuch) ; à défaut, `Drafts` à côté
+    /// du dossier d'envoi.
+    #[serde(default)]
+    pub drafts_folder: Option<String>,
     #[serde(default)]
     pub is_default: Option<bool>, // <-- NOUVEAU: Permet au frontend de savoir lequel sélectionner par défaut
 }
@@ -203,7 +207,7 @@ pub(crate) fn resolve_config_path(custom_path: &Option<String>, default_filename
                             id: id.clone(),
                             label: id.clone(), // Le label est l'ID par défaut
                             email: email.clone(),
-                            sent_folder: None,
+                            sent_folder: None, drafts_folder: None,
                             is_default: None,
                         });
                         *id = String::new();
@@ -262,7 +266,7 @@ pub(crate) fn resolve_config_path(custom_path: &Option<String>, default_filename
                             id: id.clone(),
                             label: id.clone(),
                             email: email.clone(),
-                            sent_folder: None,
+                            sent_folder: None, drafts_folder: None,
                             is_default: None,
                         });
                         *id = String::new();
@@ -449,7 +453,7 @@ mod tests {
                 id: "work".into(),
                 label: "Work".into(),
                 email: "me@example.org".into(),
-                sent_folder: Some("Sent".into()),
+                sent_folder: Some("Sent".into()), drafts_folder: None,
                 is_default: None,
             }]),
             ..Default::default()

@@ -25,6 +25,7 @@ export interface AccountConfig{
   label: string,
   email: string,
   sent_folder?:string,
+  drafts_folder?: string,
   is_default:boolean
 }
 export interface MaildirStoreConfig {
@@ -91,12 +92,19 @@ export interface Attachment {
   path: string;
 }
 
-export interface Draft {
-  id: string;
-  to: string;
-  subject: string;
-  body: string;
-  attachments: Attachment[];
+/** Mode d'une fenêtre de rédaction ; « draft » rouvre un brouillon. */
+export type ReplyMode = 'reply' | 'reply-all' | 'forward' | 'forward-attachment' | 'editasnew' | 'new' | 'none' | 'draft'
+
+/** État de la fenêtre de rédaction enregistré avec un brouillon (en-tête X-NotmuchTauri-Draft). */
+export interface DraftState {
+  account: string | null;
+  isHtml: boolean;
+  mode: string;
+  originalId: string | null;
+  inReplyTo: string | null;
+  references: string | null;
+  bcc: string[];
+  messageAttachments: { messageId: string; name: string }[];
 }
 
 

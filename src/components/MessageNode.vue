@@ -170,6 +170,12 @@
 
               <!-- NOUVEAUX BOUTONS -->
               
+              <!-- Brouillon : le reprendre dans la fenêtre de rédaction -->
+              <button v-if="isDraft" @click="openDraft(message.id, message.subject)" data-resume-draft
+                class="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors">
+                📝 Reprendre le brouillon
+              </button>
+
               <!-- Éditer comme nouveau : seulement pour un message envoyé depuis un des comptes -->
               <button v-if="isOwnMessage" @click="editAsNew(message)" data-edit-as-new
                 class="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-gray-600 bg-white hover:bg-gray-100 dark:text-zinc-400 dark:bg-zinc-800 dark:hover:bg-zinc-700 rounded-md transition-colors border border-gray-300 dark:border-zinc-700">
@@ -430,6 +436,8 @@ const toggle = () => {
 // --- Traduction (IA, à la demande) ---
 /** Message envoyé par l'un des comptes de l'application (« Éditer comme nouveau »). */
 const isOwnMessage = computed(() => isOwnAddress(props.message.from, config()?.accounts))
+const isDraft = computed(() => props.message.tags.includes('draft') && !props.message.tags.includes('deleted'))
+const openDraft: (id: string, subject?: string) => void = inject('openDraft', () => {})
 
 // Images distantes : chargées si le réglage le permet ou si l'expéditeur est de confiance.
 const senderEmail = computed(() => emailOf(props.message.from))

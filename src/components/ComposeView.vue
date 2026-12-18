@@ -3,12 +3,23 @@
     <!-- Header/Topbar -->
     <div class="flex items-center justify-between px-4 py-3 bg-gray-50 border-b border-gray-200 dark:bg-zinc-800/50 dark:border-zinc-800">
       <h2 class="text-lg font-semibold text-gray-700 dark:text-zinc-300">
-        {{ replyMode === 'forward' ? 'Transférer' : replyMode === 'forward-attachment' ? 'Transférer en pièce jointe' : replyMode === 'reply' ? 'Répondre' : replyMode === 'new' ? 'Nouveau message' : 'Répondre à tous' }}
+        {{ originMode === 'forward' ? 'Transférer' : originMode === 'forward-attachment' ? 'Transférer en pièce jointe' : originMode === 'reply' ? 'Répondre' : originMode === 'reply-all' ? 'Répondre à tous' : originMode === 'editasnew' ? 'Éditer comme nouveau' : 'Nouveau message' }}
       </h2>
-      <div class="space-x-2">
-        <button @click="close"
-          class="px-3 py-1 text-sm text-gray-600 bg-white border border-gray-300 rounded hover:bg-gray-100 transition-colors dark:text-zinc-400 dark:bg-zinc-900 dark:border-zinc-700 dark:hover:bg-zinc-800">
-          Annuler
+      <div class="flex items-center gap-2">
+        <span v-if="draftSaving || draftSavedAt || draftError" data-draft-status
+          class="text-xs" :class="draftError ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-zinc-400'"
+          :title="draftError || 'Enregistré dans le dossier des brouillons du compte'">
+          {{ draftError ? 'Brouillon non enregistré' : draftSaving ? 'Enregistrement du brouillon…' : `Brouillon enregistré à ${draftSavedAt!.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` }}
+        </span>
+        <button v-if="draftId" type="button" @click="discardDraft" data-draft-discard
+          class="px-3 py-1 text-sm text-red-600 bg-white border border-gray-300 rounded hover:bg-red-50 transition-colors dark:text-red-400 dark:bg-zinc-900 dark:border-zinc-700 dark:hover:bg-red-900/30"
+          title="Supprimer ce brouillon et fermer">
+          Supprimer le brouillon
+        </button>
+        <button @click="close" data-compose-close
+          class="px-3 py-1 text-sm text-gray-600 bg-white border border-gray-300 rounded hover:bg-gray-100 transition-colors dark:text-zinc-400 dark:bg-zinc-900 dark:border-zinc-700 dark:hover:bg-zinc-800"
+          :title="isEmpty() ? 'Fermer sans enregistrer' : 'Fermer ; le message est gardé dans les brouillons'">
+          Fermer
         </button>
         <button @click="sendEmail" :disabled="isSending || !form.to"
           class="px-4 py-1 text-sm text-white bg-blue-600 rounded hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
@@ -377,11 +388,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, reactive, watch, onMounted, onBeforeUnmount, onUnmounted, nextTick } from 'vue'
 import { invoke } from '@tauri-apps/api/core' // Tauri v2
 import { open, ask } from '@tauri-apps/plugin-dialog' // API native pour ouvrir l'explorateur de fichiers
 import { defaultDialogDir } from '../utils/dialogDir'
 import { sanitizeQuotedHtml } from '../utils/emailHtml'
+import { draftsFolderOf } from '../utils/drafts'
+import { emailOf } from '../utils/ownAddress'
 
 import { useEditor, EditorContent, Extension } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
@@ -390,7 +403,7 @@ import TextAlign from '@tiptap/extension-text-align'
 import { TextStyle, Color } from '@tiptap/extension-text-style'
 import Highlight from '@tiptap/extension-highlight'
 
-import { AddressMatch, AppConfig, CopilotSelection, ErrorOverlay, LTMatch, Message, MessageDto } from '../types';
+import { AddressMatch, AppConfig, CopilotSelection, DraftState, ErrorOverlay, LTMatch, Message, MessageDto, ReplyMode } from '../types';
 import AiCopilot from './AiCopilot.vue'
 
 // Types
@@ -408,7 +421,7 @@ interface AttachmentUI {
 // Props
 const props = defineProps<{
   messageId: string
-  replyMode: 'reply' | 'reply-all' | 'forward' | 'forward-attachment' | 'editasnew' | 'new' | 'none'
+  replyMode: ReplyMode
   tabsId: string,
   isHtml: boolean,
   message: MessageDto | null
@@ -417,7 +430,13 @@ const props = defineProps<{
   initialText?: string
   /** Nouveau message pré-rempli (ex. lien mailto: de désinscription). */
   prefill?: { to: string; subject: string; body: string }
+  /** Brouillon à rouvrir (replyMode « draft »). */
+  draftId?: string
 }>()
+
+/** Mode et message d'origine : ceux des props, ou ceux du brouillon rouvert. */
+const originMode = ref<ReplyMode>(props.replyMode === 'draft' ? 'new' : props.replyMode)
+const originId = ref(props.replyMode === 'draft' ? '' : props.messageId)
 
 
 // --- FORMAT DU MESSAGE (HTML ou texte brut) ---
@@ -439,6 +458,8 @@ const htmlMode = ref(props.replyMode === 'new' || forwardAsAttachment ? storedFo
 const emit = defineEmits<{
   (e: 'close', id: string): void
   (e: 'sent', id: string): void
+  /** Nouvelle version du brouillon (Message-ID). */
+  (e: 'draft-saved', tabId: string, draftId: string): void
 }>()
 const isSearching = ref<Record<string, boolean>>({ to: false, cc: false, bcc: false });
 const recipients = ref<Record<string, AddressMatch[]>>({ to: [], cc: [], bcc: [] });
@@ -1044,7 +1065,9 @@ const init = async () => {
     form.account = defaultAccount ? defaultAccount.id : '';
   }
 
-  if (props.replyMode == 'editasnew') {
+  if (props.replyMode === 'draft') {
+    await restoreDraft()
+  } else if (props.replyMode == 'editasnew') {
     isLoading.value = true
 
 
@@ -1212,6 +1235,10 @@ const init = async () => {
 onMounted(async () => {
   await init();
   applyPrefill();
+  await nextTick()
+  // Le message tel qu'ouvert n'est pas un brouillon : seule une modification l'est.
+  lastSaved = snapshot()
+  ready = true
 })
 
 function applyPrefill() {
@@ -1334,17 +1361,11 @@ const prepareHtmlForSending = (rawHtml: string): { html: string, images: InlineI
   return { html: doc.body.innerHTML, images };
 }
 
-// Ctrl/Cmd+Entrée : envoyer, avec les mêmes conditions que le bouton Envoyer.
-const sendFromKeyboard = () => {
-  if (!isSending.value && form.to) sendEmail()
-}
-
-const sendEmail = async () => {
-  try {
-    isSending.value = true
-    errorMsg.value = '';
-    successMsg.value = '';
-
+/**
+ * Message à envoyer (ou à enregistrer comme brouillon). Le HTML et ses images
+ * sont lus avant tout await : l'appel reste valable pendant la fermeture.
+ */
+const buildPayload = async () => {
     const selectedAccount = accounts.value?.find(a => a.id === form.account)
     const fromAddress = selectedAccount?.email || ''
 
@@ -1361,25 +1382,22 @@ const sendEmail = async () => {
       mimeType: null
     }))
 
-    let finalBody = form.body;
-    let inlineImagePayload: { cid: string, mimeType: string, fileName: string, data: string }[] = [];
-    if (htmlMode.value) {
-      const prepared = prepareHtmlForSending(form.body);
-      finalBody = prepared.html;
-      inlineImagePayload = await Promise.all(prepared.images.map(async img => ({
+    const prepared = htmlMode.value ? prepareHtmlForSending(form.body) : null
+    const finalBody = prepared ? prepared.html : form.body
+    const inlineImagePayload: { cid: string, mimeType: string, fileName: string, data: string }[] =
+      await Promise.all((prepared?.images ?? []).map(async img => ({
         cid: img.cid,
         mimeType: img.blob.type,
         fileName: img.name,
         data: await blobToBase64(img.blob),
-      })));
-    }
+      })))
 
     const payload = {
       inReplyTo: threadHeaders.inReplyTo || null,
       references: threadHeaders.references || null,
       // Message d'origine marqué « répondu » / « transféré » une fois parti.
-      markOriginal: props.messageId && ['reply', 'reply-all', 'forward', 'forward-attachment'].includes(props.replyMode)
-        ? { messageId: props.messageId, tag: props.replyMode === 'reply' || props.replyMode === 'reply-all' ? 'replied' : 'passed' }
+      markOriginal: originId.value && ['reply', 'reply-all', 'forward', 'forward-attachment'].includes(originMode.value)
+        ? { messageId: originId.value, tag: originMode.value === 'reply' || originMode.value === 'reply-all' ? 'replied' : 'passed' }
         : null,
       from: fromAddress,
       to: splitEmails(form.to),
@@ -1393,6 +1411,21 @@ const sendEmail = async () => {
       account: form.account,
       sentFolder: form.account ? accounts.value?.find(a => a.id === form.account)?.sent_folder || props.config?.default_sent_folder : props.config?.default_sent_folder
     }
+    return payload
+}
+
+// Ctrl/Cmd+Entrée : envoyer, avec les mêmes conditions que le bouton Envoyer.
+const sendFromKeyboard = () => {
+  if (!isSending.value && form.to) sendEmail()
+}
+
+const sendEmail = async () => {
+  try {
+    isSending.value = true
+    errorMsg.value = '';
+    successMsg.value = '';
+
+    const payload = await buildPayload()
     if (payload.to.length === 0) {
       errorMsg.value = "Veuillez spécifier au moins un destinataire.";
       isSending.value = false;
@@ -1400,6 +1433,13 @@ const sendEmail = async () => {
     }
 
     const outcome = await invoke<{ queued: boolean; reason: string | null }>('send_email', { payload })
+    // Parti ou en boîte d'envoi : le brouillon n'a plus lieu d'être.
+    sent = true
+    cancelDraftTimer()
+    if (draftId.value) {
+      invoke('draft_delete', { id: draftId.value }).catch(e => console.error('Brouillon non supprimé :', e))
+      draftId.value = ''
+    }
     successMsg.value = outcome.queued
       ? `Serveur injoignable : message placé dans la boîte d'envoi, il partira automatiquement.${outcome.reason ? ` (${outcome.reason})` : ''}`
       : "Message envoyé avec succès !";
@@ -1418,9 +1458,190 @@ const sendEmail = async () => {
   }
 }
 
-const close = () => {
+const close = async () => {
+  if (!sent && !discarded) await saveDraft()
   emit('close', props.tabsId)
 }
+
+// --- BROUILLONS ---
+// Enregistrés dans le dossier Drafts du compte (notmuch insert), 5 s après la
+// dernière modification, à la fermeture et quand l'onglet disparaît.
+const DRAFT_DELAY_MS = 5000
+const draftId = ref(props.replyMode === 'draft' ? props.draftId ?? '' : '')
+const draftSavedAt = ref<Date | null>(null)
+const draftSaving = ref(false)
+const draftError = ref('')
+let lastSaved = ''
+let ready = false
+let sent = false
+let discarded = false
+let draftTimer: ReturnType<typeof setTimeout> | null = null
+let saving: Promise<void> | null = null
+
+/** Ce qui fait un brouillon différent : comparé pour n'enregistrer que les changements. */
+const snapshot = () => JSON.stringify([form.account, form.to, form.cc, form.bcc, form.subject, form.body, htmlMode.value,
+  attachments.value.map(a => a.name)])
+
+function isEmpty() {
+  const text = htmlMode.value ? new DOMParser().parseFromString(form.body, 'text/html').body.textContent ?? '' : form.body
+  const hasImage = htmlMode.value && /<img\b/i.test(form.body)
+  return !form.to.trim() && !form.cc.trim() && !form.bcc.trim() && !form.subject.trim()
+    && !text.trim() && !hasImage && !attachments.value.length
+}
+
+function draftState(): DraftState {
+  return {
+    account: form.account || null,
+    isHtml: htmlMode.value,
+    mode: originMode.value,
+    originalId: originId.value || null,
+    inReplyTo: threadHeaders.inReplyTo || null,
+    references: threadHeaders.references || null,
+    bcc: splitEmails(form.bcc),
+    messageAttachments: attachments.value.filter(a => a.isMessage && a.messageId)
+      .map(a => ({ messageId: a.messageId!, name: a.name })),
+  }
+}
+
+function cancelDraftTimer() {
+  if (draftTimer) clearTimeout(draftTimer)
+  draftTimer = null
+}
+
+/** Enregistre le brouillon s'il a changé (une seule écriture à la fois). */
+async function saveDraft(): Promise<void> {
+  cancelDraftTimer()
+  if (!ready || sent || discarded || isSending.value) return
+  const snap = snapshot()
+  if (snap === lastSaved || (isEmpty() && !draftId.value)) return
+  // Lu tout de suite : l'onglet peut être en train de se fermer.
+  const payloadPromise = buildPayload()
+  const state = draftState()
+  if (saving) await saving.catch(() => {})
+  if (sent || discarded) return
+  const account = accounts.value?.find(a => a.id === form.account)
+  const previous = draftId.value
+  saving = (async () => {
+    draftSaving.value = true
+    try {
+      const saved = await invoke<{ id: string; message: MessageDto }>('draft_save', {
+        payload: await payloadPromise,
+        state,
+        folder: draftsFolderOf(account, props.config?.default_sent_folder),
+        previousId: previous || null,
+      })
+      // Les pièces jointes reprises de l'ancienne version pointent vers la nouvelle.
+      if (previous) {
+        const parts = [...saved.message.attachments]
+        for (const a of attachments.value) {
+          if (!a.isPart || a.messageId !== previous) continue
+          const i = parts.findIndex(p => p.filename === a.name)
+          if (i < 0) continue
+          a.messageId = saved.id
+          a.part = parts[i].partId
+          parts.splice(i, 1)
+        }
+      }
+      draftId.value = saved.id
+      lastSaved = snap
+      draftSavedAt.value = new Date()
+      draftError.value = ''
+      emit('draft-saved', props.tabsId, saved.id)
+    } catch (e) {
+      draftError.value = `Brouillon non enregistré : ${e}`
+    } finally {
+      draftSaving.value = false
+    }
+  })()
+  const current = saving
+  await current
+  if (saving === current) saving = null
+}
+
+watch(snapshot, () => {
+  if (!ready || sent || discarded) return
+  cancelDraftTimer()
+  draftTimer = setTimeout(() => { saveDraft() }, DRAFT_DELAY_MS)
+})
+
+/** « Supprimer le brouillon » : après confirmation, supprime et ferme. */
+async function discardDraft() {
+  const ok = await ask('Supprimer ce brouillon ? Il ne pourra pas être récupéré.', {
+    title: 'Supprimer le brouillon', kind: 'warning', okLabel: 'Supprimer', cancelLabel: 'Annuler',
+  })
+  if (!ok) return
+  discarded = true
+  cancelDraftTimer()
+  if (saving) await saving.catch(() => {})
+  try {
+    if (draftId.value) await invoke('draft_delete', { id: draftId.value })
+  } catch (e) {
+    discarded = false
+    draftError.value = `Brouillon non supprimé : ${e}`
+    return
+  }
+  emit('close', props.tabsId)
+}
+
+/** Rouvre un brouillon : son contenu et, s'il vient d'ici, l'état de la fenêtre. */
+async function restoreDraft() {
+  isLoading.value = true
+  try {
+    const loaded = await invoke<{ message: MessageDto; state: DraftState | null }>('draft_load', { id: props.draftId })
+    const m = loaded.message
+    const st = loaded.state
+    draftId.value = m.id
+    if (st) {
+      if (st.account && accounts.value?.some(a => a.id === st.account)) form.account = st.account
+      htmlMode.value = st.isHtml
+      originMode.value = (st.mode || 'new') as ReplyMode
+      originId.value = st.originalId ?? ''
+      threadHeaders.inReplyTo = st.inReplyTo ?? ''
+      threadHeaders.references = st.references ?? ''
+    } else {
+      // Brouillon d'un autre client : compte d'après l'expéditeur, format d'après le corps.
+      const sender = emailOf(m.from)
+      const account = accounts.value?.find(a => emailOf(a.email) === sender)
+      if (account) form.account = account.id
+      htmlMode.value = !!m.htmlBody
+    }
+    for (const field of ['to', 'cc'] as const) {
+      form[field] = m[field] || ''
+      for (const addr of splitEmails(m[field] || '')) recipients.value[field].push({ name: addr, email: addr })
+    }
+    if (st?.bcc.length) {
+      form.bcc = st.bcc.join(',')
+      for (const addr of st.bcc) recipients.value.bcc.push({ name: addr, email: addr })
+      showBcc.value = true
+    }
+    form.subject = m.subject || ''
+    if (htmlMode.value) {
+      form.body = await adoptQuotedImages(sanitizeQuotedHtml(m.htmlBody || ''), m)
+      editor.value?.commands.setContent(form.body)
+    } else {
+      editor.value?.commands.setContent(plainLinesToHtml((m.textBody ?? '').split('\n')))
+      form.body = editor.value?.getText({ blockSeparator: '\n' }) ?? m.textBody ?? ''
+    }
+    // Pièces jointes : celles du brouillon, sauf les messages joints (repris de l'état).
+    const forwarded = st?.messageAttachments ?? []
+    for (const a of m.attachments) {
+      if (forwarded.length && a.contentType.toLowerCase() === 'message/rfc822') continue
+      attachments.value.push({ path: a.filename, name: a.filename, part: a.partId, messageId: m.id, isPart: true })
+    }
+    for (const f of forwarded) {
+      attachments.value.push({ path: f.name, name: f.name, isPart: false, isMessage: true, messageId: f.messageId })
+    }
+  } catch (e) {
+    errorMsg.value = `Brouillon illisible : ${e}`
+  } finally {
+    isLoading.value = false
+  }
+}
+
+// Onglet fermé depuis la barre d'onglets : dernier enregistrement.
+onBeforeUnmount(() => {
+  if (!sent && !discarded) saveDraft()
+})
 
 
 

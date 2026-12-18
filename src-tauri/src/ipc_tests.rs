@@ -25,7 +25,10 @@ fn webview() -> WebviewWindow<MockRuntime> {
             crate::get_message_part_bytes,
             crate::send_ics_email,
             crate::set_list_favorite,
-            crate::set_image_sender_trusted
+            crate::set_image_sender_trusted,
+            crate::draft_save,
+            crate::draft_load,
+            crate::draft_delete
         ])
         .build(mock_context(noop_assets()))
         .expect("failed to build mock app");
@@ -267,4 +270,68 @@ fn send_ics_email_uses_default_account_as_sender_and_organizer() {
     assert!(decoded.contains("SUMMARY:Point\\, suivi\r\n"), "{decoded}");
     assert!(decoded.contains("DTSTART:20261222T130000Z\r\n"), "{decoded}");
     assert!(!decoded.contains("LOCATION"), "{decoded}");
+}
+
+#[cfg(unix)]
+#[test]
+fn draft_save_inserts_a_new_version_removes_the_previous_one_and_reloads() {
+    let mut env = isolated_home("ipc-drafts");
+    let wv = webview();
+    let dir = env.dir.clone();
+    let show = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/notmuch/show_thread.json");
+    let old = dir.join("old-draft-file");
+    fs::write(&old, "old").unwrap();
+    // insert: garde le message ; show json : la fixture, avec le Message-ID inséré ;
+    // show raw : le message inséré ; count : seuls les draft-* sont des brouillons.
+    let script = format!(
+        r#"echo "$@" >> '{d}/calls'
+case "$1" in
+  insert) cat > '{d}/draft.eml' ;;
+  count) case "$*" in *draft-*) echo 1 ;; *) echo 0 ;; esac ;;
+  search) echo '{old}' ;;
+  show) case "$*" in
+    *format=raw*) cat '{d}/draft.eml' ;;
+    *) id=$(sed -n 's/^Message-ID: <\(.*\)>.*/\1/p' '{d}/draft.eml' | tr -d '\r'); sed "s/root@example.org/$id/" '{show}' ;;
+  esac ;;
+esac"#,
+        d = dir.display(),
+        old = old.display(),
+        show = show
+    );
+    fake_notmuch(&mut env, &script);
+
+    let payload = json!({
+        "from": "me@example.org", "to": ["bob@example.org"], "cc": [], "bcc": ["hidden@example.org"],
+        "subject": "Re: Rapport", "body": "<p>En cours</p>", "isHtml": true, "attachments": [],
+        "account": "w", "sentFolder": "Sent", "inReplyTo": "<root@example.org>"
+    });
+    let state = json!({ "account": "w", "isHtml": true, "mode": "reply", "originalId": "root@example.org",
+        "inReplyTo": "<root@example.org>", "bcc": ["hidden@example.org"] });
+    let saved = invoke(&wv, "draft_save", json!({
+        "payload": payload, "state": state, "folder": "Work/Drafts", "previousId": "draft-old@notmuchtauri"
+    }))
+    .unwrap();
+    let id = saved["id"].as_str().unwrap().to_string();
+    assert!(id.starts_with("draft-") && id.ends_with("@notmuchtauri"), "{id}");
+    assert_eq!(saved["message"]["id"], id);
+    assert!(!old.exists(), "previous version not removed");
+
+    let calls = fs::read_to_string(dir.join("calls")).unwrap();
+    assert!(calls.contains("insert --folder=Work/Drafts --create-folder +draft"), "{calls}");
+    assert!(calls.contains("tag +deleted -draft -- id:\"draft-old@notmuchtauri\""), "{calls}");
+    // Insérée avant que l'ancienne version soit retirée.
+    assert!(calls.find("insert").unwrap() < calls.find("tag +deleted").unwrap(), "{calls}");
+
+    let loaded = invoke(&wv, "draft_load", json!({ "id": id })).unwrap();
+    assert_eq!(loaded["message"]["id"], id);
+    assert_eq!(loaded["state"]["mode"], "reply");
+    assert_eq!(loaded["state"]["bcc"], json!(["hidden@example.org"]));
+    assert_eq!(loaded["state"]["originalId"], "root@example.org");
+
+    assert!(invoke(&wv, "draft_save", json!({
+        "payload": payload, "state": state, "folder": "../../etc", "previousId": null
+    }))
+    .is_err());
+    // Seuls les brouillons sont supprimables.
+    assert!(invoke(&wv, "draft_delete", json!({ "id": "root@example.org" })).is_err());
 }
