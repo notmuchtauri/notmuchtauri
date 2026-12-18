@@ -208,10 +208,13 @@ fn send_ics_email_uses_default_account_as_sender_and_organizer() {
     fs::write(&exe, format!("#!/bin/sh\necho \"$@\" > {0}.args\ncat > {0}.eml\n", out.display())).unwrap();
     fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
 
-    let ics = "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:u1\r\nSUMMARY:Point\r\nEND:VEVENT\r\nEND:VCALENDAR";
+    let event = json!({
+        "summary": "Point, suivi", "location": "", "description": "Bonjour",
+        "start": "2026-12-22T13:00:00.000Z", "end": "2026-12-22T14:00:00.000Z"
+    });
     invoke(&wv, "send_ics_email", json!({
         "toAddresses": ["cal@example.org"], "subject": "Invitation : Point", "body": "Bonjour",
-        "icsContent": ics, "sentfolder": "Sent"
+        "event": event, "sentfolder": "Sent"
     }))
     .unwrap();
 
@@ -231,5 +234,8 @@ fn send_ics_email_uses_default_account_as_sender_and_organizer() {
         .decode(ics_b64.trim())
         .map(|b| String::from_utf8(b).unwrap())
         .unwrap_or_else(|_| eml.clone());
-    assert!(decoded.contains("ORGANIZER:mailto:me@example.org"), "{decoded}");
+    assert!(decoded.contains("ORGANIZER:mailto:me@example.org\r\n"), "{decoded}");
+    assert!(decoded.contains("SUMMARY:Point\\, suivi\r\n"), "{decoded}");
+    assert!(decoded.contains("DTSTART:20261222T130000Z\r\n"), "{decoded}");
+    assert!(!decoded.contains("LOCATION"), "{decoded}");
 }
