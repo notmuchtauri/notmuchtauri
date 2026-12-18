@@ -20,6 +20,7 @@ mod folder_counts;
 mod drafts;
 mod contacts;
 mod ldap;
+mod carddav;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -376,6 +377,25 @@ async fn ldap_search(query: String) -> Result<Vec<ldap::DirectoryEntry>, String>
 #[tauri::command]
 async fn ldap_test(config: ldap::LdapConfig) -> Result<String, String> {
     ldap::test(&config).await
+}
+
+/// Carnets d'un compte CardDAV, avec la configuration saisie (pas forcément enregistrée).
+#[tauri::command]
+async fn carddav_discover(config: carddav::CardDavConfig) -> Result<Vec<carddav::AddressBook>, String> {
+    carddav::discover(&config).await
+}
+
+/// Synchronise maintenant ; None si une synchronisation est déjà en cours.
+#[tauri::command]
+async fn carddav_sync<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<Option<carddav::SyncReport>, String> {
+    let report = carddav::sync_now().await;
+    let _ = tauri::Emitter::emit(&app, "contacts-synced", ());
+    report
+}
+
+#[tauri::command]
+fn carddav_status() -> carddav::SyncStatus {
+    carddav::current_status()
 }
 
 #[tauri::command]
@@ -876,6 +896,31 @@ async fn set_thread_muted(thread_ids: Vec<String>, muted: bool) -> Result<(), St
         .map_err(|e| e.to_string())?
 }
 
+/// Synchronisation CardDAV : peu après le démarrage, puis toutes les 15 minutes.
+mod carddav_daemon {
+    use std::time::Duration;
+    use tauri::{AppHandle, Emitter};
+
+    pub fn start(app: AppHandle) {
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            let mut ticker = tokio::time::interval(Duration::from_secs(15 * 60));
+            loop {
+                ticker.tick().await;
+                if crate::carddav::configured().is_none() {
+                    continue;
+                }
+                match crate::carddav::sync_now().await {
+                    Ok(Some(r)) if !r.errors.is_empty() => eprintln!("[carddav] {:?}", r.errors),
+                    Err(e) => eprintln!("[carddav] ❌ {e}"),
+                    _ => {}
+                }
+                let _ = app.emit("contacts-synced", ());
+            }
+        });
+    }
+}
+
 mod outbox_daemon {
     use std::time::Duration;
     use tauri::{AppHandle, Emitter};
@@ -925,6 +970,7 @@ pub fn run() {
         .setup(|_app| {
             // Boîte d'envoi : nouvel essai toutes les 2 minutes (et après chaque synchronisation).
             outbox_daemon::start(_app.handle().clone());
+            carddav_daemon::start(_app.handle().clone());
              address_book::start_background_refresh();
             let app_handle = _app.handle().clone();
             start_imap_idle_daemons(app_handle);
@@ -981,6 +1027,9 @@ pub fn run() {
             contact_has_email,
             ldap_search,
             ldap_test,
+            carddav_discover,
+            carddav_sync,
+            carddav_status,
             send_ics_email,
             ask_llm
         ])

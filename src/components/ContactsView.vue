@@ -20,6 +20,17 @@
             class="px-2 py-1 rounded border border-gray-300 hover:bg-gray-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800 dark:text-zinc-200"
             @click="exportFile">{{ selected.size ? `Exporter la sélection (${selected.size})…` : 'Tout exporter…' }}</button>
         </div>
+        <div v-if="sync?.configured" class="flex items-center gap-2 text-xs text-gray-600 dark:text-zinc-400" data-carddav-bar>
+          <button type="button" data-carddav-sync :disabled="syncing || sync.running"
+            class="px-2 py-1 rounded border border-gray-300 hover:bg-gray-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800 dark:text-zinc-200"
+            @click="syncNow">{{ syncing || sync.running ? 'Synchronisation…' : '🔄 Synchroniser' }}</button>
+          <span class="truncate" :title="syncSummary" data-carddav-summary>{{ syncSummary }}</span>
+        </div>
+        <p v-if="sync?.configured && sync.error" class="text-xs text-red-600 dark:text-red-400" data-carddav-error>{{ sync.error }}</p>
+        <p v-if="sync?.report?.conflicts" class="text-xs text-amber-700 dark:text-amber-400" data-carddav-conflicts>
+          {{ sync.report.conflicts }} fiche{{ sync.report.conflicts > 1 ? 's' : '' }} modifiée{{ sync.report.conflicts > 1 ? 's' : '' }} des deux côtés :
+          version du serveur gardée, la vôtre copiée dans {{ dir }}/conflicts.
+        </p>
       </div>
       <p v-if="error" class="px-3 py-2 text-xs text-red-600 dark:text-red-400" data-contact-error>{{ error }}</p>
       <p v-if="notice" class="px-3 py-2 text-xs text-green-700 dark:text-green-400" data-contact-notice>{{ notice }}</p>
@@ -131,10 +142,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
-import type { Contact, ContactImportReport, DirectoryEntry, Mailto } from '../types'
+import type { CardDavStatus, Contact, ContactImportReport, DirectoryEntry, Mailto } from '../types'
 import { contactsVersion, emptyContact, recipientOf } from '../utils/contacts'
 import { defaultDialogDir, defaultSavePath } from '../utils/dialogDir'
 
@@ -342,4 +354,55 @@ async function addFromDirectory(p: DirectoryEntry) {
 
 // Ajout depuis un message (« Ajouter aux contacts ») : la liste se recharge.
 watch(contactsVersion, load)
+
+// --- Synchronisation CardDAV ---
+const sync = ref<CardDavStatus | null>(null)
+const syncing = ref(false)
+let unlistenSync: UnlistenFn | undefined
+
+const syncSummary = computed(() => {
+  const s = sync.value
+  if (!s?.lastSync) return 'Jamais synchronisé'
+  const when = new Date(s.lastSync * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+  if (s.error) return `Échec à ${when}`
+  const r = s.report
+  if (!r) return `Synchronisé à ${when}`
+  const parts = [
+    r.received && `${r.received} reçu${r.received > 1 ? 's' : ''}`,
+    r.sent && `${r.sent} envoyé${r.sent > 1 ? 's' : ''}`,
+    (r.deletedLocal + r.deletedRemote) && `${r.deletedLocal + r.deletedRemote} supprimé${r.deletedLocal + r.deletedRemote > 1 ? 's' : ''}`,
+    r.errors.length && `${r.errors.length} erreur${r.errors.length > 1 ? 's' : ''}`,
+  ].filter(Boolean)
+  return `Synchronisé à ${when}${parts.length ? ' : ' + parts.join(', ') : ', rien de nouveau'}`
+})
+
+async function refreshSync() {
+  sync.value = await invoke<CardDavStatus>('carddav_status').catch(() => null)
+}
+
+async function syncNow() {
+  clearMessages()
+  syncing.value = true
+  try {
+    await invoke('carddav_sync')
+  } catch {
+    // L'erreur est dans l'état de synchronisation.
+  } finally {
+    syncing.value = false
+    await refreshSync()
+    await load()
+    changed()
+  }
+}
+
+onMounted(async () => {
+  await refreshSync()
+  // Synchronisation automatique (toutes les 15 min) ou lancée ailleurs.
+  unlistenSync = await listen('contacts-synced', async () => {
+    await refreshSync()
+    await load()
+    changed()
+  })
+})
+onUnmounted(() => unlistenSync?.())
 </script>

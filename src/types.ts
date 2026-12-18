@@ -76,6 +76,8 @@ export interface AppConfig {
   contacts_dir?: string | null;
   /** Annuaire LDAP consulté par la complétion et l'onglet Contacts. */
   ldap?: LdapConfig | null;
+  /** Synchronisation CardDAV du dossier des contacts. */
+  carddav?: CardDavConfig | null;
   trusted_image_senders?: string[] | null;
   favorite_lists?: string[] | null;
 }
@@ -334,4 +336,34 @@ export interface DirectoryEntry {
   phones: string[]
   org: string
   title: string
+}
+
+export interface CardDavConfig {
+  enabled?: boolean | null
+  url: string
+  username: string
+  password?: string | null
+  addressbook_url?: string | null
+}
+
+export interface CardDavAddressBook {
+  url: string
+  name: string
+}
+
+export interface CardDavReport {
+  received: number
+  sent: number
+  deletedLocal: number
+  deletedRemote: number
+  conflicts: number
+  errors: string[]
+}
+
+export interface CardDavStatus {
+  lastSync: number | null
+  report: CardDavReport | null
+  error: string | null
+  running: boolean
+  configured: boolean
 }

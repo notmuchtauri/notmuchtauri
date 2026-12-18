@@ -263,7 +263,7 @@ pub fn dir() -> Result<PathBuf, String> {
 }
 
 /// Nom de fichier sûr d'une fiche (pas de séparateur, `.vcf`).
-fn valid_id(id: &str) -> Result<&str, String> {
+pub(crate) fn valid_id(id: &str) -> Result<&str, String> {
     let ok = id.ends_with(".vcf")
         && id.len() <= 200
         && !id.starts_with('.')
@@ -281,7 +281,7 @@ fn new_uid() -> String {
 }
 
 /// Nom de fichier pour un UID : ses caractères sûrs, sinon un nouvel identifiant.
-fn file_for(uid: &str, dir: &Path) -> String {
+pub(crate) fn file_for(uid: &str, dir: &Path) -> String {
     let safe: String = uid.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '@' | '.')).take(120).collect();
     let safe = safe.trim_start_matches('.');
     let base = if safe.is_empty() { new_uid() } else { safe.to_string() };
@@ -489,7 +489,7 @@ fn cache() -> &'static RwLock<Cached> {
     CACHE.get_or_init(|| RwLock::new(None))
 }
 
-fn invalidate() {
+pub(crate) fn invalidate() {
     *cache().write().unwrap_or_else(|e| e.into_inner()) = None;
 }
 

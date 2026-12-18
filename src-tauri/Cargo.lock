@@ -2607,6 +2607,8 @@ dependencies = [
  "ldap3",
  "lettre",
  "notify-rust",
+ "quick-xml",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "tauri",
