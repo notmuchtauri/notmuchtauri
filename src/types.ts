@@ -72,6 +72,8 @@ export interface AppConfig {
   remote_images?: RemoteImagesPref | null;
   /** Signature sous la citation d'une réponse (au-dessus par défaut). */
   signature_below_quote?: boolean | null;
+  /** Dossier des contacts (vCards) ; vide : dossier par défaut. */
+  contacts_dir?: string | null;
   trusted_image_senders?: string[] | null;
   favorite_lists?: string[] | null;
 }
@@ -290,3 +292,22 @@ export interface OutboxEntry {
 export type HtmlDarkPref = 'auto' | 'dark' | 'light'
 /** Images distantes des mails HTML : bloquées (défaut) ou chargées. */
 export type RemoteImagesPref = 'block' | 'allow'
+
+/** Contact du carnet d'adresses (une vCard du dossier des contacts). */
+export interface Contact {
+  /** Nom du fichier .vcf ; vide pour un contact pas encore enregistré. */
+  id: string
+  uid: string
+  fullName: string
+  emails: string[]
+  phones: string[]
+  org: string
+  title: string
+  note: string
+}
+
+export interface ContactImportReport {
+  added: number
+  updated: number
+  skipped: number
+}

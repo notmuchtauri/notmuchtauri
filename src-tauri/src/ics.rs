@@ -238,7 +238,7 @@ pub fn parse_invitation(ics: &str) -> Option<Invitation> {
 }
 
 /// Folds a content line at 75 octets (RFC 5545 §3.1), on character boundaries.
-fn fold(line: &str) -> String {
+pub(crate) fn fold(line: &str) -> String {
     let mut out = String::new();
     let mut len = 0;
     for c in line.chars() {
