@@ -137,6 +137,25 @@ fn trusted_image_senders_are_stored_and_survive_a_save_without_them() {
 }
 
 #[test]
+fn signatures_are_optional_and_survive_a_save() {
+    let _env = isolated_home("ipc-signatures");
+    let wv = webview();
+    // Config d'avant : pas de signature, signature au-dessus de la citation.
+    invoke(&wv, "save_config", json!({ "config": { "limit": 50,
+        "accounts": [{ "id": "w", "label": "Work", "email": "me@example.org" }] } })).unwrap();
+    let cfg = invoke(&wv, "get_config", json!({})).unwrap();
+    assert_eq!(cfg["accounts"][0]["signature"], Value::Null);
+    assert_eq!(cfg["signature_below_quote"], Value::Null);
+
+    let signature = "Alice Martin\nÉquipe Projets — Exemple\n+33 1 23 45 67 89";
+    invoke(&wv, "save_config", json!({ "config": { "limit": 50, "signature_below_quote": true,
+        "accounts": [{ "id": "w", "label": "Work", "email": "me@example.org", "signature": signature }] } })).unwrap();
+    let cfg = invoke(&wv, "get_config", json!({})).unwrap();
+    assert_eq!(cfg["accounts"][0]["signature"], signature);
+    assert_eq!(cfg["signature_below_quote"], true);
+}
+
+#[test]
 fn save_config_rejects_malformed_payload() {
     let _env = isolated_home("ipc-save-bad");
     let err = invoke(&webview(), "save_config", json!({ "config": { "limit": "many" } })).unwrap_err();

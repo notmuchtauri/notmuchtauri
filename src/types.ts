@@ -26,6 +26,8 @@ export interface AccountConfig{
   email: string,
   sent_folder?:string,
   drafts_folder?: string,
+  /** Signature en texte, ajoutée aux messages écrits depuis ce compte. */
+  signature?: string,
   is_default:boolean
 }
 export interface MaildirStoreConfig {
@@ -68,6 +70,8 @@ export interface AppConfig {
   translate_language?: string | null;
   html_dark_mode?: HtmlDarkPref | null;
   remote_images?: RemoteImagesPref | null;
+  /** Signature sous la citation d'une réponse (au-dessus par défaut). */
+  signature_below_quote?: boolean | null;
   trusted_image_senders?: string[] | null;
   favorite_lists?: string[] | null;
 }

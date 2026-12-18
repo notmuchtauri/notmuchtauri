@@ -91,6 +91,11 @@
                     <option value="light">Toujours sur fond clair</option>
                   </select>
                 </div>
+                <label class="md:col-span-2 flex items-center gap-2 text-sm text-gray-700 dark:text-zinc-300" data-setting-signature-position>
+                  <input v-model="signatureBelowQuote" type="checkbox" />
+                  Dans les réponses, placer la signature sous la citation
+                  <span class="text-xs text-gray-500 dark:text-zinc-400">(par défaut : au-dessus, juste après votre texte)</span>
+                </label>
                 <div class="md:col-span-2" data-setting-remote-images>
                   <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1" for="setting-remote-images">Images distantes des mails</label>
                   <select id="setting-remote-images" v-model="remoteImages" class="form-input">
@@ -234,6 +239,11 @@
                       <input v-model="acc.drafts_folder" type="text" :placeholder="`ex: ${draftsFolderOf({ ...acc, drafts_folder: undefined }, localConfig.default_sent_folder)}`"
                         class="form-input text-sm py-1.5" data-account-drafts-folder />
                     </div>
+                    <div class="sm:col-span-2">
+                      <label class="block text-xs text-gray-500 dark:text-zinc-400 mb-1">Signature (Optionnel)</label>
+                      <textarea v-model="acc.signature" rows="3" placeholder="Prénom Nom&#10;Fonction — Organisation&#10;+33 1 23 45 67 89"
+                        class="form-input text-sm py-1.5 font-mono" data-account-signature></textarea>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -295,6 +305,7 @@ const ruleDrafts = ref<RuleDraft[]>([]);
 const notificationsEnabled = ref(true);
 const htmlDarkMode = ref<HtmlDarkPref>('auto');
 const remoteImages = ref<RemoteImagesPref>('block');
+const signatureBelowQuote = ref(false);
 const trustedSenders = ref<string[]>([]);
 
 const localConfig = ref<AppConfig>({
@@ -329,6 +340,7 @@ const openModal = () => {
   notificationsEnabled.value = localConfig.value.notifications !== false;
   htmlDarkMode.value = localConfig.value.html_dark_mode ?? 'auto';
   remoteImages.value = localConfig.value.remote_images ?? 'block';
+  signatureBelowQuote.value = localConfig.value.signature_below_quote === true;
   trustedSenders.value = [...(localConfig.value.trusted_image_senders ?? [])];
   if (!localConfig.value.llm) {
     localConfig.value.llm = { api_url: "", api_key: "", model: "" };
@@ -400,7 +412,8 @@ const saveConfig = async () => {
         ...acc,
         id: acc.id.trim(),
         sent_folder: acc.sent_folder || undefined,
-        drafts_folder: acc.drafts_folder?.trim() || undefined
+        drafts_folder: acc.drafts_folder?.trim() || undefined,
+        signature: acc.signature?.replace(/\s+$/, '') || undefined
       })) || [],
       
       shortcuts: localConfig.value.shortcuts?.map(short => ({
@@ -412,6 +425,7 @@ const saveConfig = async () => {
       notifications: notificationsEnabled.value,
       html_dark_mode: htmlDarkMode.value === 'auto' ? undefined : htmlDarkMode.value,
       remote_images: remoteImages.value === 'block' ? undefined : remoteImages.value,
+      signature_below_quote: signatureBelowQuote.value || undefined,
       trusted_image_senders: trustedSenders.value,
       translate_language: localConfig.value.translate_language?.trim() || undefined,
     };
