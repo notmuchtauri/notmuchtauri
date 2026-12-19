@@ -78,6 +78,8 @@ export interface AppConfig {
   ldap?: LdapConfig | null;
   /** Synchronisation CardDAV du dossier des contacts. */
   carddav?: CardDavConfig | null;
+  /** Brouillons non modifiés depuis ce nombre de jours mis à la corbeille chaque jour (vide : jamais). */
+  drafts_max_age_days?: number | null;
   trusted_image_senders?: string[] | null;
   favorite_lists?: string[] | null;
 }
@@ -370,4 +372,10 @@ export interface CardDavStatus {
   error: string | null
   running: boolean
   configured: boolean
+}
+
+export interface OldDrafts {
+  count: number
+  /** Date (secondes Unix) du plus ancien. */
+  oldest: number | null
 }

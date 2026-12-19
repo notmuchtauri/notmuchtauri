@@ -96,6 +96,15 @@
                   Dans les réponses, placer la signature sous la citation
                   <span class="text-xs text-gray-500 dark:text-zinc-400">(par défaut : au-dessus, juste après votre texte)</span>
                 </label>
+                <div class="md:col-span-2" data-setting-drafts-age>
+                  <label class="flex flex-wrap items-center gap-2 text-sm text-gray-700 dark:text-zinc-300">
+                    Mettre à la corbeille les brouillons non modifiés depuis
+                    <input v-model.number="localConfig.drafts_max_age_days" type="number" min="1" max="3650" placeholder="jamais"
+                      class="w-20 px-2 py-1 rounded border border-gray-300 bg-white dark:bg-zinc-800 dark:border-zinc-700" data-setting-drafts-age-input />
+                    jours
+                  </label>
+                  <p class="mt-1 text-xs text-gray-500 dark:text-zinc-400">Vide : jamais. Au démarrage puis une fois par jour ; un brouillon ouvert n'est pas touché. Ils restent récupérables depuis la corbeille.</p>
+                </div>
                 <div class="md:col-span-2">
                   <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1" for="setting-contacts-dir">Dossier des contacts (vCard)</label>
                   <input id="setting-contacts-dir" v-model="localConfig.contacts_dir" type="text" class="form-input" data-setting-contacts-dir
@@ -595,6 +604,8 @@ const saveConfig = async () => {
       remote_images: remoteImages.value === 'block' ? undefined : remoteImages.value,
       signature_below_quote: signatureBelowQuote.value || undefined,
       contacts_dir: localConfig.value.contacts_dir?.trim() || undefined,
+      drafts_max_age_days: Number.isInteger(localConfig.value.drafts_max_age_days) && localConfig.value.drafts_max_age_days! >= 1
+        ? localConfig.value.drafts_max_age_days : undefined,
       ldap: ldapPayload(),
       carddav: carddavPayload(),
       trusted_image_senders: trustedSenders.value,

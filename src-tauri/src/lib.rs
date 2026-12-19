@@ -251,6 +251,22 @@ async fn draft_delete<R: tauri::Runtime>(app: tauri::AppHandle<R>, id: String) -
     Ok(())
 }
 
+/// Brouillons non modifiés depuis `days` jours (hors ceux ouverts) : nombre et plus ancien.
+#[tauri::command]
+async fn drafts_old_preview(days: u32, keep: Vec<String>) -> Result<drafts::OldDrafts, String> {
+    tauri::async_runtime::spawn_blocking(move || drafts::preview_old(days, &keep)).await.map_err(|e| e.to_string())?
+}
+
+/// Met à la corbeille les brouillons non modifiés depuis `days` jours (hors ceux ouverts).
+#[tauri::command]
+async fn drafts_trash_old<R: tauri::Runtime>(app: tauri::AppHandle<R>, days: u32, keep: Vec<String>) -> Result<u32, String> {
+    let n = tauri::async_runtime::spawn_blocking(move || drafts::trash_old(days, &keep)).await.map_err(|e| e.to_string())??;
+    if n > 0 {
+        let _ = tauri::Emitter::emit(&app, "drafts-changed", ());
+    }
+    Ok(n)
+}
+
 /// Number of drafts (sidebar).
 #[tauri::command]
 async fn draft_count() -> Result<u64, String> {
@@ -1002,6 +1018,8 @@ pub fn run() {
             draft_load,
             draft_delete,
             draft_count,
+            drafts_old_preview,
+            drafts_trash_old,
             natural_search,
             translate_message,
             outbox_list,

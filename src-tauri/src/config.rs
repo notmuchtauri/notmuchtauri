@@ -78,6 +78,9 @@ pub struct AppConfig {
     /// Synchronisation CardDAV du dossier des contacts.
     #[serde(default)]
     pub carddav: Option<crate::carddav::CardDavConfig>,
+    /// Brouillons non modifiés depuis ce nombre de jours mis à la corbeille chaque jour.
+    #[serde(default)]
+    pub drafts_max_age_days: Option<u32>,
     /// Senders whose remote images are always loaded (lower-case addresses).
     #[serde(default)]
     pub trusted_image_senders: Option<Vec<String>>,
@@ -127,6 +130,7 @@ impl Default for AppConfig {
             contacts_dir: None,
             ldap: None,
             carddav: None,
+            drafts_max_age_days: None,
             trusted_image_senders: None,
         }
     }
