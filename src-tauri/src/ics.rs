@@ -101,7 +101,12 @@ pub fn unescape_text(v: &str) -> String {
 }
 
 fn escape_text(v: &str) -> String {
-    v.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,").replace('\n', "\\n")
+    v.replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\\', "\\\\")
+        .replace(';', "\\;")
+        .replace(',', "\\,")
+        .replace('\n', "\\n")
 }
 
 fn mailto(v: &str) -> String {
@@ -233,7 +238,7 @@ pub fn parse_invitation(ics: &str) -> Option<Invitation> {
 }
 
 /// Folds a content line at 75 octets (RFC 5545 §3.1), on character boundaries.
-fn fold(line: &str) -> String {
+pub(crate) fn fold(line: &str) -> String {
     let mut out = String::new();
     let mut len = 0;
     for c in line.chars() {
@@ -367,21 +372,79 @@ pub fn utc_stamp(secs: u64) -> String {
     format!("{:04}{:02}{:02}T{:02}{:02}{:02}Z", y, m, d, rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
-/// Adds `ORGANIZER:mailto:<email>` to every VEVENT that has none (iTIP requests
-/// need one for the replies to come back to the sender).
-pub fn with_organizer(ics: &str, email: &str) -> String {
-    if unfold(ics).iter().any(|l| l.to_ascii_uppercase().starts_with("ORGANIZER")) {
-        return ics.to_string();
+/// Event of the "Transformer en Rendez-vous" dialog. Dates are UTC ISO-8601
+/// strings (`Date.toISOString()`), e.g. `2026-12-22T13:00:00.000Z`.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewEvent {
+    pub summary: String,
+    #[serde(default)]
+    pub location: Option<String>,
+    #[serde(default)]
+    pub description: String,
+    pub start: String,
+    pub end: String,
+}
+
+/// `2026-12-22T13:00:00.000Z` (seconds and fraction optional) → `20261222T130000Z`.
+pub fn iso_to_utc_stamp(iso: &str) -> Option<String> {
+    let s = iso.trim().strip_suffix('Z')?;
+    let (date, time) = s.split_once('T')?;
+    let time = time.split('.').next()?;
+    let d: Vec<&str> = date.split('-').collect();
+    let t: Vec<&str> = time.split(':').collect();
+    let digits = |v: &str, n: usize| v.len() == n && v.bytes().all(|b| b.is_ascii_digit());
+    let ok = d.len() == 3
+        && digits(d[0], 4)
+        && digits(d[1], 2)
+        && digits(d[2], 2)
+        && (t.len() == 2 || t.len() == 3)
+        && t.iter().all(|v| digits(v, 2));
+    if !ok {
+        return None;
     }
-    let eol = if ics.contains("\r\n") { "\r\n" } else { "\n" };
-    let mut out = String::with_capacity(ics.len() + 64);
-    for line in ics.split_inclusive('\n') {
-        out.push_str(line);
-        if line.trim_end().eq_ignore_ascii_case("BEGIN:VEVENT") {
-            out.push_str(&format!("ORGANIZER:mailto:{email}{eol}"));
-        }
+    let (mo, day, h, mi) = (d[1].parse::<u32>().ok()?, d[2].parse::<u32>().ok()?, t[0].parse::<u32>().ok()?, t[1].parse::<u32>().ok()?);
+    let sec = t.get(2).map_or(Some(0), |v| v.parse::<u32>().ok())?;
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&day) || h > 23 || mi > 59 || sec > 59 {
+        return None;
     }
-    out
+    Some(format!("{}{}{}T{}{}{:02}Z", d[0], d[1], d[2], t[0], t[1], sec))
+}
+
+/// iTIP REQUEST for a new event (RFC 5545): TEXT values escaped, CRLF line
+/// endings, lines folded at 75 octets, empty LOCATION left out, organizer set.
+pub fn build_request(event: &NewEvent, organizer: &str, uid: &str, dtstamp_utc: &str) -> Result<String, String> {
+    let start = iso_to_utc_stamp(&event.start).ok_or_else(|| format!("Date de début invalide : {}", event.start))?;
+    let end = iso_to_utc_stamp(&event.end).ok_or_else(|| format!("Date de fin invalide : {}", event.end))?;
+    if end <= start {
+        return Err("La fin de l'événement doit être après le début.".into());
+    }
+    let summary = event.summary.trim();
+    if summary.is_empty() {
+        return Err("L'événement n'a pas de titre.".into());
+    }
+    let mut out: Vec<String> = vec![
+        "BEGIN:VCALENDAR".into(),
+        "VERSION:2.0".into(),
+        "PRODID:-//NotmuchTauri//MUA//FR".into(),
+        "CALSCALE:GREGORIAN".into(),
+        "METHOD:REQUEST".into(),
+        "BEGIN:VEVENT".into(),
+        format!("UID:{uid}"),
+        format!("DTSTAMP:{dtstamp_utc}"),
+        format!("DTSTART:{start}"),
+        format!("DTEND:{end}"),
+        format!("SUMMARY:{}", escape_text(summary)),
+    ];
+    if let Some(location) = event.location.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
+        out.push(format!("LOCATION:{}", escape_text(location)));
+    }
+    if !event.description.trim().is_empty() {
+        out.push(format!("DESCRIPTION:{}", escape_text(&event.description)));
+    }
+    out.push(format!("ORGANIZER:mailto:{}", mailto(organizer)));
+    out.extend(["STATUS:CONFIRMED".into(), "SEQUENCE:0".into(), "END:VEVENT".into(), "END:VCALENDAR".into()]);
+    Ok(out.iter().map(|l| fold(l)).collect::<Vec<_>>().join("\r\n") + "\r\n")
 }
 
 #[cfg(test)]
@@ -397,6 +460,68 @@ ORGANIZER;CN=Alice:mailto:alice@example.org\r\n\
 DTSTART;TZID=\"Europe/Paris\":20261218T160000\r\nDTEND;TZID=\"Europe/Paris\":20261218T164500\r\n\
 STATUS:CONFIRMED\r\nSEQUENCE:3\r\nDESCRIPTION:Ordre du jour :\\n- point 1\\n- point 2 avec une ligne tr\u{e8}s longue\r\n  qui continue\r\n\
 BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Rappel\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+    fn event(summary: &str, location: Option<&str>, description: &str) -> NewEvent {
+        NewEvent {
+            summary: summary.into(),
+            location: location.map(Into::into),
+            description: description.into(),
+            start: "2026-12-22T13:00:00.000Z".into(),
+            end: "2026-12-22T14:30:00.000Z".into(),
+        }
+    }
+
+    #[test]
+    fn iso_dates_become_utc_stamps() {
+        assert_eq!(iso_to_utc_stamp("2026-12-22T13:00:00.000Z").as_deref(), Some("20261222T130000Z"));
+        assert_eq!(iso_to_utc_stamp("2026-12-22T13:05Z").as_deref(), Some("20261222T130500Z"));
+        for bad in ["2026-12-22T13:00:00", "2026-13-22T13:00Z", "2026-12-22 13:00Z", "x", "2026-12-22T25:00Z", "2026-12-22T13:00:00\r\nX:Y.000Z"] {
+            assert_eq!(iso_to_utc_stamp(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn request_escapes_text_and_round_trips() {
+        let ev = event("Réunion, projet; suivi \\ v2", Some("Salle B, 2e étage"), "Ordre du jour :\r\n- point 1\n- point 2");
+        let ics = build_request(&ev, "mailto:me@example.org", "u1@notmuchtauri", "20261218T090000Z").unwrap();
+        assert!(ics.contains("SUMMARY:Réunion\\, projet\\; suivi \\\\ v2\r\n"), "{ics}");
+        assert!(ics.contains("LOCATION:Salle B\\, 2e étage\r\n"), "{ics}");
+        assert!(ics.contains("ORGANIZER:mailto:me@example.org\r\n"), "{ics}");
+        assert!(ics.contains("DTSTART:20261222T130000Z\r\nDTEND:20261222T143000Z\r\n"), "{ics}");
+        let inv = parse_invitation(&ics).unwrap();
+        assert_eq!(inv.method, "REQUEST");
+        assert_eq!(inv.uid, "u1@notmuchtauri");
+        assert_eq!(inv.summary, "Réunion, projet; suivi \\ v2");
+        assert_eq!(inv.location.as_deref(), Some("Salle B, 2e étage"));
+        assert_eq!(inv.description.as_deref(), Some("Ordre du jour :\n- point 1\n- point 2"));
+        assert_eq!(inv.organizer.unwrap().email, "me@example.org");
+    }
+
+    #[test]
+    fn request_uses_crlf_and_folds_at_75_octets() {
+        let long = "é".repeat(30) + &"🙂".repeat(20) + &"x".repeat(100);
+        let ics = build_request(&event(&long, None, &long), "me@example.org", "u2", "20261218T090000Z").unwrap();
+        assert!(ics.ends_with("END:VCALENDAR\r\n"));
+        assert!(!ics.replace("\r\n", "").contains('\n'), "bare LF in {ics:?}");
+        for line in ics.split("\r\n") {
+            assert!(line.len() <= 75, "{} octets: {line}", line.len());
+        }
+        assert_eq!(parse_invitation(&ics).unwrap().summary, long);
+    }
+
+    #[test]
+    fn request_leaves_out_empty_location_and_rejects_bad_events() {
+        let ics = build_request(&event("Point", Some("  "), ""), "me@example.org", "u3", "20261218T090000Z").unwrap();
+        assert!(!ics.contains("LOCATION"), "{ics}");
+        assert!(!ics.contains("DESCRIPTION"), "{ics}");
+
+        let mut ev = event("Point", None, "");
+        ev.end = ev.start.clone();
+        assert!(build_request(&ev, "me@example.org", "u", "x").unwrap_err().contains("après le début"));
+        ev.end = "demain".into();
+        assert!(build_request(&ev, "me@example.org", "u", "x").unwrap_err().contains("fin invalide"));
+        assert!(build_request(&event("  ", None, ""), "me@example.org", "u", "x").is_err());
+    }
 
     #[test]
     fn parses_request_with_timezone_quotes_escapes_and_folding() {
@@ -420,17 +545,6 @@ BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Rappel\r\nEND:VALARM\r\nEND:VEVENT
         assert_eq!(inv.attendees[1].partstat.as_deref(), Some("NEEDS-ACTION"));
         assert_eq!(inv.sequence, 3);
         assert!(!inv.recurring);
-    }
-
-    #[test]
-    fn with_organizer_adds_it_only_when_missing() {
-        let ics = "BEGIN:VCALENDAR\nMETHOD:REQUEST\nBEGIN:VEVENT\nUID:u\nEND:VEVENT\nEND:VCALENDAR\n";
-        let out = with_organizer(ics, "me@example.org");
-        assert_eq!(parse_invitation(&out).unwrap().organizer.unwrap().email, "me@example.org");
-        assert!(out.contains("BEGIN:VEVENT\nORGANIZER:mailto:me@example.org\nUID:u"));
-        assert_eq!(with_organizer(&out, "other@example.org"), out);
-        let crlf = with_organizer(&ics.replace('\n', "\r\n"), "me@example.org");
-        assert!(crlf.contains("BEGIN:VEVENT\r\nORGANIZER:mailto:me@example.org\r\n"));
     }
 
     #[test]

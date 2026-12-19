@@ -17,12 +17,18 @@ mod outbox;
 mod mailing_lists;
 mod previews;
 mod folder_counts;
+mod drafts;
+mod contacts;
+mod ldap;
+mod carddav;
+mod secret;
+mod trash;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
 mod ipc_tests;
 use config::{AppConfig, ConfigManager};
-use folder_scan::{FolderNode,FolderScanner};
+use folder_scan::{FolderNode,FolderScanner,root_name};
 use msmtp::{EmailPayload, MSMTPWrapper};
 use notmuch::{AddressMatch, Message, NotMuchWrapper, ReplyData};
 use crate::{idle::start_imap_idle_daemons, llm::LLMWrapper, notmuch::{SearchResult, ThreadDto}};
@@ -30,7 +36,15 @@ use std::path::Path;
 
 #[tauri::command]
 fn get_config() -> Result<AppConfig, String> {
-    ConfigManager::load().map_err(|e| e.to_string())
+    let mut config = ConfigManager::load().map_err(|e| e.to_string())?;
+    // The API key never reaches the frontend: a masked marker stands in for
+    // it (non-empty, so "AI configured" checks keep working).
+    if let Some(llm) = config.llm.as_mut() {
+        if llm.api_key.as_deref().is_some_and(|k| !k.is_empty()) {
+            llm.api_key = Some(config::MASKED_API_KEY.to_string());
+        }
+    }
+    Ok(config)
 }
 
 #[tauri::command]
@@ -38,24 +52,42 @@ fn save_config(mut config: AppConfig) -> Result<(), String> {
     for rule in config.rules.iter().flatten() {
         rules::validate(rule)?;
     }
+    // The Settings window sends the masked key back when it was not changed:
+    // restore the stored one instead of overwriting it with the marker.
+    if let Some(llm) = config.llm.as_mut() {
+        if llm.api_key.as_deref() == Some(config::MASKED_API_KEY) {
+            llm.api_key = ConfigManager::load().ok().and_then(|c| c.llm.and_then(|l| l.api_key));
+        }
+    }
     // Favorite lists are changed from the Listes panel: a config without them
     // (the Settings window) keeps the stored ones.
     if config.favorite_lists.is_none() {
         config.favorite_lists = ConfigManager::load().ok().and_then(|c| c.favorite_lists);
+    }
+    // Same for the trusted image senders when a caller does not send them.
+    if config.trusted_image_senders.is_none() {
+        config.trusted_image_senders = ConfigManager::load().ok().and_then(|c| c.trusted_image_senders);
     }
     ConfigManager::save(&config).map_err(|e| e.to_string())
 }
 
 /// Fonction principale pour scanner un ou plusieurs chemins racines
 #[tauri::command]
- fn scan_mail_folders(notmuchroot: &str, rootpaths: Vec<&str>) -> Result<Vec<FolderNode>, String> {
+async fn scan_mail_folders(notmuchroot: String, rootpaths: Vec<String>) -> Result<Vec<FolderNode>, String> {
+    // Recursive walk of the maildir: never on the main thread.
+    tauri::async_runtime::spawn_blocking(move || scan_mail_folders_blocking(&notmuchroot, rootpaths))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn scan_mail_folders_blocking(notmuchroot: &str, rootpaths: Vec<String>) -> Result<Vec<FolderNode>, String> {
     let mut roots = Vec::new();
 
     for root_path in rootpaths {
-        let path = Path::new(root_path);
-        let mut root1= FolderNode {
-            name: root_path.to_string().replace(notmuchroot, "").replace("/", ""),
-            path: root_path.to_string(),
+        let path = Path::new(&root_path);
+        let mut root1 = FolderNode {
+            name: root_name(&root_path, notmuchroot),
+            path: root_path.clone(),
             is_maildir: false,
             children: Vec::new(),
         };
@@ -84,14 +116,16 @@ fn save_config(mut config: AppConfig) -> Result<(), String> {
 
 
 #[tauri::command]
-fn search_messages(
+async fn search_messages(
     query: String,
     limit: Option<u32>,
     sort: Option<String>,
     offset: Option<i32>
 ) -> Result<SearchResult, String> {
-    let sort_ref = sort.as_deref();
-    let raw_data = NotMuchWrapper::search(&query, limit, sort_ref,offset).map_err(|e| e.to_string())?;
+    // Two notmuch subprocesses: never on the main thread.
+    tauri::async_runtime::spawn_blocking(move || {
+        let sort_ref = sort.as_deref();
+        let raw_data = NotMuchWrapper::search(&query, limit, sort_ref,offset).map_err(|e| e.to_string())?;
 
 
      let flattened_messages = raw_data.messages
@@ -117,23 +151,33 @@ fn search_messages(
         .collect();
         let res =         SearchResult { messages: flattened_messages, total: raw_data.total };
     Ok(res)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn get_message_details(id: String,exclude:bool) -> Result<Vec<ThreadDto>, String> {
-    NotMuchWrapper::get_thread_details(&id,exclude).map_err(|e| e.to_string())
+async fn get_message_details(id: String, exclude: bool) -> Result<Vec<ThreadDto>, String> {
+    tauri::async_runtime::spawn_blocking(move || NotMuchWrapper::get_thread_details(&id, exclude).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn get_message_part(message_id: &str, part_id: u32) -> Result<String, String> {
-    NotMuchWrapper::get_message_part(message_id, part_id).map_err(|e| e.to_string())
+async fn get_message_part(message_id: String, part_id: u32) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || NotMuchWrapper::get_message_part(&message_id, part_id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 
 /// Writes the attachment to a private temp dir and opens it with the default app.
 #[tauri::command]
-fn open_message_part(app: tauri::AppHandle, message_id: &str, part_id: u32, filename: &str) -> Result<(), String> {
+async fn open_message_part(app: tauri::AppHandle, message_id: String, part_id: u32, filename: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    let path = attachments::materialize_part(message_id, part_id, filename)?;
+    let path = tauri::async_runtime::spawn_blocking(move || attachments::materialize_part(&message_id, part_id, &filename))
+        .await
+        .map_err(|e| e.to_string())??;
     app.opener()
         .open_path(path.to_string_lossy(), None::<&str>)
         .map_err(|e| format!("Impossible d'ouvrir {}: {}", path.display(), e))
@@ -150,22 +194,37 @@ fn default_dialog_dir(app: tauri::AppHandle) -> Option<String> {
 
 /// Raw bytes of a MIME part, sent without base64 (the frontend gets an ArrayBuffer).
 #[tauri::command]
-fn get_message_part_bytes(message_id: &str, part_id: u32) -> Result<tauri::ipc::Response, String> {
-    NotMuchWrapper::extract_part_bytes(message_id, part_id).map(tauri::ipc::Response::new)
+async fn get_message_part_bytes(message_id: String, part_id: u32) -> Result<tauri::ipc::Response, String> {
+    let bytes = tauri::async_runtime::spawn_blocking(move || NotMuchWrapper::extract_part_bytes(&message_id, part_id))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[tauri::command]
-fn save_message_part(message_id: &str, part_id: u32, output_path: &str) -> Result<(), String> {
-    NotMuchWrapper::save_message_part(message_id, part_id, output_path).map_err(|e| e.to_string())
+async fn save_message_part(message_id: String, part_id: u32, output_path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || NotMuchWrapper::save_message_part(&message_id, part_id, &output_path))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn modify_message_tag(message_id: &str, tag: &str, action: &str) -> Result<(), String> {
-    NotMuchWrapper::modify_message_tag(message_id, tag, action).map_err(|e| e.to_string())
+async fn modify_message_tag(message_id: String, tag: String, action: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || NotMuchWrapper::modify_message_tag(&message_id, &tag, &action))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
-fn modify_thread_tag(thread_ids: Vec<&str>, tag: &str, action: &str) -> Result<(), String> {
-    NotMuchWrapper::modify_thread_tag(thread_ids, tag, action).map_err(|e| e.to_string())
+async fn modify_thread_tag(thread_ids: Vec<String>, tag: String, action: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let ids: Vec<&str> = thread_ids.iter().map(String::as_str).collect();
+        NotMuchWrapper::modify_thread_tag(ids, &tag, &action)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
 }
 
 #[derive(serde::Serialize)]
@@ -177,15 +236,106 @@ struct SendOutcome {
 }
 
 #[tauri::command]
-async fn send_email(app: tauri::AppHandle, payload: EmailPayload) -> Result<SendOutcome, String> {
+async fn send_email(app: tauri::AppHandle, mut payload: EmailPayload) -> Result<SendOutcome, String> {
     use tauri::Emitter;
-    match MSMTPWrapper::send_email(payload).await? {
-        outbox::Delivery::Sent => Ok(SendOutcome { queued: false, reason: None }),
+    let mark = payload.mark_original.take();
+    let outcome = match MSMTPWrapper::send_email(payload).await? {
+        outbox::Delivery::Sent => SendOutcome { queued: false, reason: None },
         outbox::Delivery::Queued(reason) => {
             let _ = app.emit("outbox-changed", ());
-            Ok(SendOutcome { queued: true, reason: Some(reason) })
+            SendOutcome { queued: true, reason: Some(reason) }
+        }
+    };
+    // Sent or queued: the original is marked answered / forwarded. A failure
+    // here must not report the message as unsent.
+    if let Some(mark) = mark {
+        if let Err(e) = NotMuchWrapper::mark_original(&mark.message_id, mark.tag.tag()) {
+            eprintln!("Tag {} non posé sur {} : {e}", mark.tag.tag(), mark.message_id);
         }
     }
+    Ok(outcome)
+}
+
+/// Saves the compose window as a draft in notmuch (`folder`, the account's
+/// Drafts), then removes the previous version; returns the new draft.
+#[tauri::command]
+async fn draft_save<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    payload: EmailPayload,
+    state: drafts::DraftState,
+    folder: String,
+    previous_id: Option<String>,
+) -> Result<drafts::SavedDraft, String> {
+    use tauri::Emitter;
+    let saved = tauri::async_runtime::spawn_blocking(move || -> Result<drafts::SavedDraft, String> {
+        drafts::validate_folder(&folder)?;
+        let meta = msmtp::DraftMeta { message_id: drafts::new_message_id(), state: drafts::encode_state(&state) };
+        // Construit d'abord : les pièces jointes peuvent venir de la version précédente.
+        let email = msmtp::build_message(payload, Some(&meta))?;
+        drafts::insert(&email.formatted(), &folder)?;
+        if let Some(previous) = previous_id.filter(|p| !p.is_empty()) {
+            if let Err(e) = drafts::remove(&previous) {
+                eprintln!("Ancien brouillon {previous} non retiré : {e}");
+            }
+        }
+        Ok(drafts::SavedDraft { message: drafts::show(&meta.message_id)?, id: meta.message_id })
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let _ = app.emit("drafts-changed", ());
+    Ok(saved)
+}
+
+/// A draft to reopen: the message and the compose window state.
+#[tauri::command]
+async fn draft_load(id: String) -> Result<drafts::LoadedDraft, String> {
+    tauri::async_runtime::spawn_blocking(move || drafts::load(&id)).await.map_err(|e| e.to_string())?
+}
+
+/// Deletes a draft (sent, or discarded by the user).
+#[tauri::command]
+async fn draft_delete<R: tauri::Runtime>(app: tauri::AppHandle<R>, id: String) -> Result<(), String> {
+    use tauri::Emitter;
+    tauri::async_runtime::spawn_blocking(move || drafts::remove(&id)).await.map_err(|e| e.to_string())??;
+    let _ = app.emit("drafts-changed", ());
+    Ok(())
+}
+
+/// Brouillons non modifiés depuis `days` jours (hors ceux ouverts) : nombre et plus ancien.
+#[tauri::command]
+async fn drafts_old_preview(days: u32, keep: Vec<String>) -> Result<drafts::OldDrafts, String> {
+    tauri::async_runtime::spawn_blocking(move || drafts::preview_old(days, &keep)).await.map_err(|e| e.to_string())?
+}
+
+/// Met à la corbeille les brouillons non modifiés depuis `days` jours (hors ceux ouverts).
+#[tauri::command]
+async fn drafts_trash_old<R: tauri::Runtime>(app: tauri::AppHandle<R>, days: u32, keep: Vec<String>) -> Result<u32, String> {
+    let n = tauri::async_runtime::spawn_blocking(move || drafts::trash_old(days, &keep)).await.map_err(|e| e.to_string())??;
+    if n > 0 {
+        let _ = tauri::Emitter::emit(&app, "drafts-changed", ());
+        let _ = tauri::Emitter::emit(&app, "trash-changed", ());
+    }
+    Ok(n)
+}
+
+/// Nombre de messages dans la corbeille (barre latérale).
+#[tauri::command]
+async fn trash_count() -> Result<u32, String> {
+    tauri::async_runtime::spawn_blocking(trash::count).await.map_err(|e| e.to_string())?
+}
+
+/// Vide la corbeille : suppression définitive des messages `deleted`.
+#[tauri::command]
+async fn trash_empty<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<trash::EmptyReport, String> {
+    let report = tauri::async_runtime::spawn_blocking(trash::empty).await.map_err(|e| e.to_string())??;
+    let _ = tauri::Emitter::emit(&app, "trash-changed", ());
+    Ok(report)
+}
+
+/// Number of drafts (sidebar).
+#[tauri::command]
+async fn draft_count() -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(drafts::count).await.map_err(|e| e.to_string())?
 }
 
 /// Messages waiting in the outbox.
@@ -215,24 +365,52 @@ async fn outbox_cancel(app: tauri::AppHandle, id: String) -> Result<(), String> 
 }
 
 #[tauri::command]
-fn get_reply_data(
+async fn get_reply_data(
     message_id: String,
     reply_mode: String,
     message: Message,
 ) -> Result<ReplyData, String> {
-    NotMuchWrapper::get_reply_data(message_id, reply_mode, message).map_err(|e| e.to_string())
+    // notmuch reply runs twice: never on the main thread.
+    tauri::async_runtime::spawn_blocking(move || NotMuchWrapper::get_reply_data(message_id, reply_mode, message))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
 async fn lookup_address(query: String, limit: usize) -> Result<Vec<AddressMatch>, String> {
     let query = query.trim().to_string();
-    // 1. Cached address book (people the user writes to), instant.
-    let mut matches = address_book::lookup(&query, limit).unwrap_or_default();
-    // 2. Complete with notmuch-addrlookup (also people who only wrote to the user),
-    //    from 3 characters: shorter prefixes take seconds on large mailboxes.
+    // 1. The user's contacts, then the cached book (people the user writes to):
+    // both touch the filesystem (and the book spawns notmuch), never the async runtime.
+    let query_for_book = query.clone();
+    let mut matches = tauri::async_runtime::spawn_blocking(move || {
+        let mut matches = contacts::lookup(&query_for_book, limit);
+        for m in address_book::lookup(&query_for_book, limit).unwrap_or_default() {
+            if matches.len() >= limit {
+                break;
+            }
+            if !matches.iter().any(|x| x.email.eq_ignore_ascii_case(&m.email)) {
+                matches.push(m);
+            }
+        }
+        matches
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    // 2. From 3 characters: the LDAP directory and notmuch-addrlookup (people who
+    //    only wrote to the user), side by side; shorter prefixes are too slow.
     if matches.len() < limit && query.chars().count() >= 3 {
-        let extra = NotMuchWrapper::lookup_address_limited(&query, limit)
-            .await
-            .map_err(|e| e.to_string());
+        let (directory, extra) =
+            tokio::join!(ldap::lookup(&query, limit), async {
+                NotMuchWrapper::lookup_address_limited(&query, limit).await.map_err(|e| e.to_string())
+            });
+        for m in directory {
+            if matches.len() >= limit {
+                break;
+            }
+            if !matches.iter().any(|x| x.email.eq_ignore_ascii_case(&m.email)) {
+                matches.push(m);
+            }
+        }
         match extra {
             Ok(extra) => {
                 for m in extra {
@@ -252,12 +430,83 @@ async fn lookup_address(query: String, limit: usize) -> Result<Vec<AddressMatch>
     Ok(matches)
 }
 
+#[tauri::command]
+fn contacts_list() -> Result<Vec<contacts::Contact>, String> {
+    Ok(contacts::load_all()?.into_iter().map(|c| c.contact).collect())
+}
+
+#[tauri::command]
+fn contact_save(contact: contacts::Contact) -> Result<contacts::Contact, String> {
+    contacts::save(&contact)
+}
+
+#[tauri::command]
+fn contact_delete(id: String) -> Result<(), String> {
+    contacts::delete(&id)
+}
+
+#[tauri::command]
+fn contacts_import(path: String) -> Result<contacts::ImportReport, String> {
+    contacts::import(std::path::Path::new(&path))
+}
+
+#[tauri::command]
+fn contacts_export(path: String, ids: Vec<String>) -> Result<u32, String> {
+    contacts::export(std::path::Path::new(&path), &ids)
+}
+
+#[tauri::command]
+fn contact_has_email(email: String) -> bool {
+    contacts::has_email(&email)
+}
+
+#[tauri::command]
+async fn ldap_search(query: String) -> Result<Vec<ldap::DirectoryEntry>, String> {
+    let cfg = ldap::configured().ok_or("Aucun annuaire LDAP actif dans les réglages.")?;
+    ldap::search(&cfg, &query, ldap::MAX_RESULTS).await
+}
+
+/// Vérifie la configuration saisie dans les réglages, avant de l'enregistrer.
+#[tauri::command]
+async fn ldap_test(config: ldap::LdapConfig) -> Result<String, String> {
+    ldap::test(&config).await
+}
+
+/// Carnets d'un compte CardDAV, avec la configuration saisie (pas forcément enregistrée).
+#[tauri::command]
+async fn carddav_discover(config: carddav::CardDavConfig) -> Result<Vec<carddav::AddressBook>, String> {
+    carddav::discover(&config).await
+}
+
+/// Synchronise maintenant ; None si une synchronisation est déjà en cours.
+#[tauri::command]
+async fn carddav_sync<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<Option<carddav::SyncReport>, String> {
+    let report = carddav::sync_now().await;
+    let _ = tauri::Emitter::emit(&app, "contacts-synced", ());
+    report
+}
+
+#[tauri::command]
+fn carddav_status() -> carddav::SyncStatus {
+    carddav::current_status()
+}
+
+#[tauri::command]
+fn contacts_dir() -> Result<String, String> {
+    Ok(contacts::dir()?.display().to_string())
+}
+
 /// Answers a calendar invitation (accept / tentative / decline): sends an iTIP
 /// REPLY to the organizer from the invited account and tags the message.
 /// Returns false when the reply was queued in the outbox (no network).
 #[tauri::command]
 async fn reply_to_invitation(message_id: String, part_id: u32, partstat: ics::PartStat) -> Result<bool, String> {
-    let bytes = NotMuchWrapper::extract_part_bytes(&message_id, part_id)?;
+    let bytes = tauri::async_runtime::spawn_blocking({
+        let message_id = message_id.clone();
+        move || NotMuchWrapper::extract_part_bytes(&message_id, part_id)
+    })
+        .await
+        .map_err(|e| e.to_string())??;
     let request = String::from_utf8_lossy(&bytes).into_owned();
     let inv = ics::parse_invitation(&request).ok_or("Invitation illisible")?;
     let organizer = inv.organizer.clone().ok_or("L'invitation n'indique pas d'organisateur")?;
@@ -317,7 +566,7 @@ async fn send_ics_email(
     to_addresses: Vec<String>,
     subject: &str,
     body: &str,
-    ics_content: &str,
+    event: ics::NewEvent,
     sentfolder: &str,
 ) -> Result<(), String> {
     // Sent from the default account (the From header was a placeholder before),
@@ -330,7 +579,16 @@ async fn send_ics_email(
         .or_else(|| accounts.first())
         .filter(|a| !a.email.is_empty())
         .ok_or("Aucun compte configuré pour envoyer l'invitation")?;
-    let ics = ics::with_organizer(ics_content, &account.email);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?;
+    let uid = format!("{:x}-{:x}@notmuchtauri", now.as_nanos(), {
+        use std::hash::{BuildHasher, Hasher};
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u128(now.as_nanos());
+        h.finish()
+    });
+    let ics = ics::build_request(&event, &account.email, &uid, &ics::utc_stamp(now.as_secs()))?;
     MSMTPWrapper::send_ics_email(
         to_addresses,
         subject,
@@ -344,17 +602,12 @@ async fn send_ics_email(
 }
 
 
+/// The prompt and its context come from the frontend; the URL, key and model
+/// are read on the backend side and never sent by the frontend.
 #[tauri::command]
-async fn ask_llm(
-    prompt: String,
-    context: String,
-    api_url: String,
-    api_key: String,
-    model: String,
-) -> Result<String, String> {
-    LLMWrapper::ask_llm(prompt, context, api_url, api_key, model)
-        .await
-        .map_err(|e| e.to_string())
+async fn ask_llm(prompt: String, context: String) -> Result<String, String> {
+    let (url, key, model) = llm_settings()?;
+    LLMWrapper::ask_llm(prompt, context, url, key, model).await
 }
 
 /// URL, key and model of the configured LLM, read on the backend side.
@@ -639,6 +892,30 @@ fn set_list_favorite(tag: String, favorite: bool) -> Result<Vec<String>, String>
     Ok(config.favorite_lists.unwrap_or_default())
 }
 
+/// Always loads (or no longer loads) the remote images of a sender's mail;
+/// returns the trusted senders.
+#[tauri::command]
+fn set_image_sender_trusted(email: String, trusted: bool) -> Result<Vec<String>, String> {
+    let email = email.trim().to_lowercase();
+    let valid = email.split_once('@').is_some_and(|(user, domain)| {
+        !user.is_empty() && !domain.is_empty() && !email.contains(|c: char| c.is_whitespace() || "<>,;\"".contains(c))
+    });
+    if !valid {
+        return Err(format!("Adresse invalide : {email}"));
+    }
+    let config = ConfigManager::update(|c| {
+        let mut senders = c.trusted_image_senders.take().unwrap_or_default();
+        senders.retain(|s| s != &email);
+        if trusted {
+            senders.push(email.clone());
+            senders.sort();
+        }
+        c.trusted_image_senders = Some(senders);
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(config.trusted_image_senders.unwrap_or_default())
+}
+
 /// Marks every message of a list as read; returns how many were unread.
 #[tauri::command]
 async fn mark_list_read(tag: String) -> Result<u64, String> {
@@ -712,6 +989,31 @@ async fn set_thread_muted(thread_ids: Vec<String>, muted: bool) -> Result<(), St
         .map_err(|e| e.to_string())?
 }
 
+/// Synchronisation CardDAV : peu après le démarrage, puis toutes les 15 minutes.
+mod carddav_daemon {
+    use std::time::Duration;
+    use tauri::{AppHandle, Emitter};
+
+    pub fn start(app: AppHandle) {
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            let mut ticker = tokio::time::interval(Duration::from_secs(15 * 60));
+            loop {
+                ticker.tick().await;
+                if crate::carddav::configured().is_none() {
+                    continue;
+                }
+                match crate::carddav::sync_now().await {
+                    Ok(Some(r)) if !r.errors.is_empty() => eprintln!("[carddav] {:?}", r.errors),
+                    Err(e) => eprintln!("[carddav] ❌ {e}"),
+                    _ => {}
+                }
+                let _ = app.emit("contacts-synced", ());
+            }
+        });
+    }
+}
+
 mod outbox_daemon {
     use std::time::Duration;
     use tauri::{AppHandle, Emitter};
@@ -761,6 +1063,7 @@ pub fn run() {
         .setup(|_app| {
             // Boîte d'envoi : nouvel essai toutes les 2 minutes (et après chaque synchronisation).
             outbox_daemon::start(_app.handle().clone());
+            carddav_daemon::start(_app.handle().clone());
              address_book::start_background_refresh();
             let app_handle = _app.handle().clone();
             start_imap_idle_daemons(app_handle);
@@ -786,6 +1089,15 @@ pub fn run() {
             summarize_threads,
             mailing_lists,
             set_list_favorite,
+            set_image_sender_trusted,
+            draft_save,
+            draft_load,
+            draft_delete,
+            draft_count,
+            drafts_old_preview,
+            drafts_trash_old,
+            trash_count,
+            trash_empty,
             natural_search,
             translate_message,
             outbox_list,
@@ -803,6 +1115,18 @@ pub fn run() {
             send_email,
             get_reply_data,
             lookup_address,
+            contacts_list,
+            contact_save,
+            contact_delete,
+            contacts_import,
+            contacts_export,
+            contacts_dir,
+            contact_has_email,
+            ldap_search,
+            ldap_test,
+            carddav_discover,
+            carddav_sync,
+            carddav_status,
             send_ics_email,
             ask_llm
         ])

@@ -121,6 +121,11 @@
               <div class="flex items-center gap-2">
                 <span class="font-semibold text-gray-700 dark:text-zinc-300 w-8" >De :</span>
                 {{ message.from }}
+                <button v-if="senderEmail && !isOwnMessage && senderIsContact === false" type="button" data-add-contact
+                  class="text-xs px-1.5 py-0.5 rounded border border-gray-300 text-gray-600 hover:bg-gray-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  title="Ajouter l'expéditeur au carnet d'adresses" @click.stop="addSenderToContacts">👤+ Ajouter aux contacts</button>
+                <span v-else-if="senderIsContact && addedNow" class="text-xs text-green-700 dark:text-green-400" data-contact-added>✓ Ajouté aux contacts</span>
+                <span v-if="contactError" class="text-xs text-red-600 dark:text-red-400">{{ contactError }}</span>
               </div>
               <div class="flex items-center gap-2">
                 <span class="font-semibold text-gray-700 dark:text-zinc-300 w-8">À :</span>
@@ -159,10 +164,25 @@
                 Transférer
               </button>
 
+              <button @click="replyFunction(message, message.subject, 'forward-attachment')" data-forward-attachment
+                title="Transférer le message d'origine intact, en pièce jointe (.eml)"
+                class="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-gray-600 bg-white hover:bg-gray-100 dark:text-zinc-400 dark:bg-zinc-800 dark:hover:bg-zinc-700 rounded-md transition-colors border border-gray-300 dark:border-zinc-700">
+                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                </svg>
+                Transférer en PJ
+              </button>
+
               <!-- NOUVEAUX BOUTONS -->
               
-              <!-- Éditer comme nouveau (Icône Crayon/Document) -->
-              <button @click="editAsNew(message)"
+              <!-- Brouillon : le reprendre dans la fenêtre de rédaction -->
+              <button v-if="isDraft" @click="openDraft(message.id, message.subject)" data-resume-draft
+                class="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors">
+                📝 Reprendre le brouillon
+              </button>
+
+              <!-- Éditer comme nouveau : seulement pour un message envoyé depuis un des comptes -->
+              <button v-if="isOwnMessage" @click="editAsNew(message)" data-edit-as-new
                 class="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-gray-600 bg-white hover:bg-gray-100 dark:text-zinc-400 dark:bg-zinc-800 dark:hover:bg-zinc-700 rounded-md transition-colors border border-gray-300 dark:border-zinc-700">
                 <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
@@ -204,7 +224,8 @@
         <InvitationCard v-if="message.invitation" :invitation="message.invitation" :message-id="message.id"
           :tags="message.tags" @answered="onInvitationAnswered" />
         <div :style="{ zoom: mailZoom }" data-mail-body>
-          <EmailHtml v-if="processedHtml" :html="processedHtml" :pref="config()?.html_dark_mode" />
+          <EmailHtml v-if="processedHtml" :html="processedHtml" :pref="config()?.html_dark_mode"
+            :remote-allowed="remoteImagesAllowed" :sender="senderEmail || undefined" @trust-sender="trustImageSender" />
 
           <pre v-else-if="message.textBody"
             class="whitespace-pre-wrap font-sans text-sm text-gray-800 dark:text-zinc-100">{{ message.textBody }}</pre>
@@ -355,6 +376,8 @@ import InvitationCard from './InvitationCard.vue'
 import QuickReplies from './QuickReplies.vue'
 import EmailHtml from './EmailHtml.vue'
 import { mailZoom } from '../composables/useUiPrefs'
+import { emailOf, isOwnAddress } from '../utils/ownAddress'
+import { contactsVersion, displayNameOf, emptyContact } from '../utils/contacts'
 
 const props = defineProps({
   message: {
@@ -374,7 +397,7 @@ const props = defineProps({
 
 
 const replyFunction: (message: MessageDto, subject: string,
-  replyMode: 'reply' | 'reply-all' | 'forward' | 'new' | 'editasnew' | 'none',
+  replyMode: 'reply' | 'reply-all' | 'forward' | 'forward-attachment' | 'new' | 'editasnew' | 'none',
   initialText?: string
 ) => void = inject(/* key */ 'replyFunction')!
 
@@ -417,6 +440,50 @@ const toggle = () => {
 }
 
 // --- Traduction (IA, à la demande) ---
+/** Message envoyé par l'un des comptes de l'application (« Éditer comme nouveau »). */
+const isOwnMessage = computed(() => isOwnAddress(props.message.from, config()?.accounts))
+const isDraft = computed(() => props.message.tags.includes('draft') && !props.message.tags.includes('deleted'))
+const openDraft: (id: string, subject?: string) => void = inject('openDraft', () => {})
+
+// Images distantes : chargées si le réglage le permet ou si l'expéditeur est de confiance.
+const senderEmail = computed(() => emailOf(props.message.from))
+
+// --- Carnet d'adresses : « Ajouter aux contacts » ---
+const senderIsContact = ref<boolean | null>(null)
+const addedNow = ref(false)
+const contactError = ref('')
+async function checkSenderContact() {
+  if (!senderEmail.value) { senderIsContact.value = null; return }
+  senderIsContact.value = await invoke<boolean>('contact_has_email', { email: senderEmail.value }).catch(() => null)
+}
+watch([senderEmail, contactsVersion], checkSenderContact, { immediate: true })
+async function addSenderToContacts() {
+  contactError.value = ''
+  try {
+    await invoke('contact_save', {
+      contact: { ...emptyContact(), fullName: displayNameOf(props.message.from), emails: [senderEmail.value] },
+    })
+    addedNow.value = true
+    senderIsContact.value = true
+    contactsVersion.value++
+  } catch (e) {
+    contactError.value = String(e)
+  }
+}
+const remoteImagesAllowed = computed(() => {
+  const c = config()
+  return c?.remote_images === 'allow'
+    || (!!senderEmail.value && (c?.trusted_image_senders ?? []).includes(senderEmail.value))
+})
+async function trustImageSender(email: string) {
+  try {
+    const senders = await invoke<string[]>('set_image_sender_trusted', { email, trusted: true })
+    const c = config()
+    if (c) c.trusted_image_senders = senders // config de l'application, réactive : tous les messages suivent
+  } catch (e) {
+    alert(`Expéditeur non enregistré : ${e}`)
+  }
+}
 const hasLlm = computed(() => !!config()?.llm?.api_url && !!config()?.llm?.model)
 const translation = ref<{ text: string; language: string; truncated: boolean } | null>(null)
 const translating = ref(false)

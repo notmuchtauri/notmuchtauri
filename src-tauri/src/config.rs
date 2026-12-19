@@ -11,6 +11,13 @@ pub struct AccountConfig {
     pub label: String,
     pub email: String,
     pub sent_folder: Option<String>,
+    /// Brouillons (relatif à la racine notmuch) ; à défaut, `Drafts` à côté
+    /// du dossier d'envoi.
+    #[serde(default)]
+    pub drafts_folder: Option<String>,
+    /// Signature (texte) ajoutée aux messages écrits depuis ce compte.
+    #[serde(default)]
+    pub signature: Option<String>,
     #[serde(default)]
     pub is_default: Option<bool>, // <-- NOUVEAU: Permet au frontend de savoir lequel sélectionner par défaut
 }
@@ -24,8 +31,6 @@ pub struct ShortcutConfig {
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct AppConfig {
-//    pub root_mail_dir: Option<String>,
-//    pub default_path: Option<String>,
     pub root_mail_dir: Option<String>,
     pub mbsyncrc_path: Option<String>,
     pub msmtprc_path: Option<String>,
@@ -56,6 +61,27 @@ pub struct AppConfig {
     /// Dark-theme rendering of HTML mail: "auto" (when absent), "dark" or "light".
     #[serde(default)]
     pub html_dark_mode: Option<String>,
+    /// Remote images in HTML mail: "block" (when absent) or "allow".
+    #[serde(default)]
+    pub remote_images: Option<String>,
+    /// Signature sous la citation d'une réponse au lieu d'au-dessus (faux quand absent).
+    #[serde(default)]
+    pub signature_below_quote: Option<bool>,
+    /// Dossier des contacts (vCards, un fichier par contact). Vide : dossier par défaut.
+    #[serde(default)]
+    pub contacts_dir: Option<String>,
+    /// Annuaire LDAP consulté par la complétion et l'onglet Contacts.
+    #[serde(default)]
+    pub ldap: Option<crate::ldap::LdapConfig>,
+    /// Synchronisation CardDAV du dossier des contacts.
+    #[serde(default)]
+    pub carddav: Option<crate::carddav::CardDavConfig>,
+    /// Brouillons non modifiés depuis ce nombre de jours mis à la corbeille chaque jour.
+    #[serde(default)]
+    pub drafts_max_age_days: Option<u32>,
+    /// Senders whose remote images are always loaded (lower-case addresses).
+    #[serde(default)]
+    pub trusted_image_senders: Option<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -64,6 +90,10 @@ pub struct LlmConfig {
     pub api_key: Option<String>,
     pub model: Option<String>,
 }
+
+/// Ce que `get_config` renvoie à la place de la clé : elle ne quitte jamais le
+/// backend. `save_config` remplace ce marqueur par la clé enregistrée.
+pub const MASKED_API_KEY: &str = "••••••••";
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct MaildirStoreConfig {
@@ -76,8 +106,6 @@ pub struct MaildirStoreConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-//            root_mail_dir: Some("~/mail".to_string()),
-//            default_path: Some("".to_string()),
             root_mail_dir: Some("~/mail".to_string()),
 
             mbsyncrc_path: None,
@@ -97,6 +125,13 @@ impl Default for AppConfig {
             translate_language: None,
             favorite_lists: None,
             html_dark_mode: None,
+            remote_images: None,
+            signature_below_quote: None,
+            contacts_dir: None,
+            ldap: None,
+            carddav: None,
+            drafts_max_age_days: None,
+            trusted_image_senders: None,
         }
     }
 }
@@ -176,69 +211,7 @@ pub(crate) fn resolve_config_path(custom_path: &Option<String>, default_filename
         None
     }
 
-    /// Lit et parse le fichier ~/.msmtprc pour extraire les comptes et le compte par défaut
-   /*  fn parse_msmtprc() -> (Vec<AccountConfig>, Option<String>) {
-        let mut accounts = Vec::new();
-        let mut default_account = None;
-
-        if let Some(mut home) = dirs::home_dir() {
-            home.push(".msmtprc");
-
-            if let Ok(content) = fs::read_to_string(home) {
-                let mut current_id = String::new();
-                let mut current_email = String::new();
-
-                // Fonction utilitaire pour sauvegarder le compte en cours de lecture
-                let mut save_current_account = |id: &mut String, email: &mut String| {
-                    if !id.is_empty() && !email.is_empty() {
-                        accounts.push(AccountConfig {
-                            id: id.clone(),
-                            label: id.clone(), // Le label est l'ID par défaut
-                            email: email.clone(),
-                            sent_folder: None,
-                            is_default: None,
-                        });
-                        *id = String::new();
-                        *email = String::new();
-                    }
-                };
-
-                for line in content.lines() {
-                    let line = line.trim();
-                    if line.is_empty() || line.starts_with('#') {
-                        continue;
-                    }
-
-                    // Cherche la déclaration du compte par défaut "account default : irisa"
-                    if line.starts_with("account default") {
-                        if let Some(idx) = line.find(':') {
-                            default_account = Some(line[idx + 1..].trim().to_string());
-                        }
-                    } 
-                    // Cherche un nouveau compte "account irisa"
-                    else if line.starts_with("account ") {
-                        let parts: Vec<&str> = line.split_whitespace().collect();
-                        if parts.len() >= 2 {
-                            save_current_account(&mut current_id, &mut current_email);
-                            current_id = parts[1].to_string();
-                        }
-                    } 
-                    // Cherche l'adresse email d'expédition "from user@example.org"
-                    else if line.starts_with("from ") {
-                        let parts: Vec<&str> = line.split_whitespace().collect();
-                        if parts.len() >= 2 {
-                            current_email = parts[1].to_string();
-                        }
-                    }
-                }
-                // N'oublie pas d'enregistrer le tout dernier bloc de compte lu
-                save_current_account(&mut current_id, &mut current_email);
-            }
-        }
-
-        (accounts, default_account)
-    }*/
-       /// Parse le fichier .msmtprc pour extraire les comptes
+    /// Parse le fichier .msmtprc pour extraire les comptes et le compte par défaut
     fn parse_msmtprc(file_path: Option<PathBuf>) -> (Vec<AccountConfig>, Option<String>) {
         let mut accounts = Vec::new();
         let mut default_account = None;
@@ -254,7 +227,7 @@ pub(crate) fn resolve_config_path(custom_path: &Option<String>, default_filename
                             id: id.clone(),
                             label: id.clone(),
                             email: email.clone(),
-                            sent_folder: None,
+                            sent_folder: None, drafts_folder: None, signature: None,
                             is_default: None,
                         });
                         *id = String::new();
@@ -441,7 +414,7 @@ mod tests {
                 id: "work".into(),
                 label: "Work".into(),
                 email: "me@example.org".into(),
-                sent_folder: Some("Sent".into()),
+                sent_folder: Some("Sent".into()), drafts_folder: None, signature: None,
                 is_default: None,
             }]),
             ..Default::default()

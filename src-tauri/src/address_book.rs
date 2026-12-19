@@ -131,7 +131,7 @@ pub fn start_background_refresh() {
 }
 
 /// Lowercase and strip common Latin accents, so "helene" finds "Hélène".
-fn fold(s: &str) -> String {
+pub(crate) fn fold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars().flat_map(char::to_lowercase) {
         match c {
@@ -172,8 +172,15 @@ pub fn search(entries: &[Entry], query: &str, limit: usize) -> Vec<AddressMatch>
     hits.sort_by(|(ra, a), (rb, b)| ra.cmp(rb).then(b.count.cmp(&a.count)));
     hits.into_iter()
         .take(limit)
-        .map(|(_, e)| AddressMatch { name: e.name.clone(), email: e.email.clone() })
+        .map(|(_, e)| AddressMatch { name: display_name(&e.name, &e.email), email: e.email.clone() })
         .collect()
+}
+
+/// The name to show for an address: the address itself when it has none
+/// (mailing lists and role addresses often have no display name).
+pub(crate) fn display_name(name: &str, email: &str) -> String {
+    let name = name.trim();
+    if name.is_empty() { email.to_string() } else { name.to_string() }
 }
 
 /// Searches the in-memory book; `None` until it has been loaded or built.
@@ -206,6 +213,15 @@ mod tests {
         assert_eq!(emails("hél"), ["helene.martin@example.org"]);
         assert!(emails("  ").is_empty());
         assert_eq!(search(&book, "a", 2).len(), 2);
+    }
+
+    #[test]
+    fn search_shows_the_address_when_the_name_is_empty() {
+        let book = vec![entry("", "resp-teams@example.org", 5), entry("  ", "list-x@example.org", 1)];
+        let hits = search(&book, "resp", 10);
+        assert_eq!(hits[0].name, "resp-teams@example.org");
+        assert_eq!(search(&book, "list", 10)[0].name, "list-x@example.org");
+        assert_eq!(display_name(" Anne ", "anne@example.org"), "Anne");
     }
 
     #[cfg(unix)]

@@ -3,12 +3,23 @@
     <!-- Header/Topbar -->
     <div class="flex items-center justify-between px-4 py-3 bg-gray-50 border-b border-gray-200 dark:bg-zinc-800/50 dark:border-zinc-800">
       <h2 class="text-lg font-semibold text-gray-700 dark:text-zinc-300">
-        {{ replyMode === 'forward' ? 'Transférer' : replyMode === 'reply' ? 'Répondre' : replyMode === 'new' ? 'Nouveau message' : 'Répondre à tous' }}
+        {{ originMode === 'forward' ? 'Transférer' : originMode === 'forward-attachment' ? 'Transférer en pièce jointe' : originMode === 'reply' ? 'Répondre' : originMode === 'reply-all' ? 'Répondre à tous' : originMode === 'editasnew' ? 'Éditer comme nouveau' : 'Nouveau message' }}
       </h2>
-      <div class="space-x-2">
-        <button @click="close"
-          class="px-3 py-1 text-sm text-gray-600 bg-white border border-gray-300 rounded hover:bg-gray-100 transition-colors dark:text-zinc-400 dark:bg-zinc-900 dark:border-zinc-700 dark:hover:bg-zinc-800">
-          Annuler
+      <div class="flex items-center gap-2">
+        <span v-if="draftSaving || draftSavedAt || draftError" data-draft-status
+          class="text-xs" :class="draftError ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-zinc-400'"
+          :title="draftError || 'Enregistré dans le dossier des brouillons du compte'">
+          {{ draftError ? 'Brouillon non enregistré' : draftSaving ? 'Enregistrement du brouillon…' : `Brouillon enregistré à ${draftSavedAt!.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` }}
+        </span>
+        <button v-if="draftId" type="button" @click="discardDraft" data-draft-discard
+          class="px-3 py-1 text-sm text-red-600 bg-white border border-gray-300 rounded hover:bg-red-50 transition-colors dark:text-red-400 dark:bg-zinc-900 dark:border-zinc-700 dark:hover:bg-red-900/30"
+          title="Supprimer ce brouillon et fermer">
+          Supprimer le brouillon
+        </button>
+        <button @click="close" data-compose-close
+          class="px-3 py-1 text-sm text-gray-600 bg-white border border-gray-300 rounded hover:bg-gray-100 transition-colors dark:text-zinc-400 dark:bg-zinc-900 dark:border-zinc-700 dark:hover:bg-zinc-800"
+          :title="isEmpty() ? 'Fermer sans enregistrer' : 'Fermer ; le message est gardé dans les brouillons'">
+          Fermer
         </button>
         <button @click="sendEmail" :disabled="isSending || !form.to"
           class="px-4 py-1 text-sm text-white bg-blue-600 rounded hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
@@ -43,7 +54,7 @@
           <!-- Pills -->
           <div v-for="addr in recipients['to']" :key="addr.email"
             class="flex items-center gap-1 px-2 py-1 text-blue-700 dark:bg-blue-900 dark:text-blue-300 rounded-full text-xs">
-            {{ addr.name }}
+            {{ addr.name || addr.email }}
             <button @click="removeRecipient('to', addr.email)" class="hover:text-blue-900">×</button>
           </div>
 
@@ -58,8 +69,8 @@
             :style="getDropdownStyle()">
             <li v-for="(s, index) in suggestions['to']" :key="s.email" @click="selectAddress('to', s)" :class="['p-2 text-sm cursor-pointer hover:bg-blue-50 dark:hover:bg-zinc-700 transition-colors',
               highlightedIndex['to'] === index ? 'bg-blue-100 dark:bg-zinc-700' : '']">
-              <div class="font-medium">{{ s.name }}</div>
-              <div class="text-xs text-gray-500 dark:text-zinc-400">{{ s.email }}</div>
+              <div class="font-medium">{{ s.name || s.email }}</div>
+              <div v-if="s.name && s.name !== s.email" class="text-xs text-gray-500 dark:text-zinc-400">{{ s.email }}</div>
             </li>
           </ul>
         </div>
@@ -74,7 +85,7 @@
           <!-- Pills -->
           <div v-for="addr in recipients['cc']" :key="addr.email"
             class="flex items-center gap-1 px-2 py-1 text-blue-700 dark:bg-blue-900 dark:text-blue-300 rounded-full text-xs">
-            {{ addr.name }}
+            {{ addr.name || addr.email }}
             <button @click="removeRecipient('cc', addr.email)" class="hover:text-blue-900">×</button>
           </div>
 
@@ -89,8 +100,8 @@
             :style="getDropdownStyle()">
             <li v-for="(s, index) in suggestions['cc']" :key="s.email" @click="selectAddress('cc', s)" :class="['p-2 text-sm cursor-pointer hover:bg-blue-50 dark:hover:bg-zinc-700 transition-colors',
               highlightedIndex['cc'] === index ? 'bg-blue-100 dark:bg-zinc-700' : '']">
-              <div class="font-medium">{{ s.name }}</div>
-              <div class="text-xs text-gray-500 dark:text-zinc-400">{{ s.email }}</div>
+              <div class="font-medium">{{ s.name || s.email }}</div>
+              <div v-if="s.name && s.name !== s.email" class="text-xs text-gray-500 dark:text-zinc-400">{{ s.email }}</div>
             </li>
           </ul>
         </div>
@@ -105,7 +116,7 @@
           <!-- Pills -->
           <div v-for="addr in recipients['bcc']" :key="addr.email"
             class="flex items-center gap-1 px-2 py-1 text-blue-700 dark:bg-blue-900 dark:text-blue-300 rounded-full text-xs">
-            {{ addr.name }}
+            {{ addr.name || addr.email }}
             <button @click="removeRecipient('bcc', addr.email)" class="hover:text-blue-900">×</button>
           </div>
 
@@ -120,8 +131,8 @@
             :style="getDropdownStyle()">
             <li v-for="(s, index) in suggestions['bcc']" :key="s.email" @click="selectAddress('bcc', s)" :class="['p-2 text-sm cursor-pointer hover:bg-blue-50 dark:hover:bg-zinc-700 transition-colors',
               highlightedIndex['bcc'] === index ? 'bg-blue-100 dark:bg-zinc-700' : '']">
-              <div class="font-medium">{{ s.name }}</div>
-              <div class="text-xs text-gray-500 dark:text-zinc-400">{{ s.email }}</div>
+              <div class="font-medium">{{ s.name || s.email }}</div>
+              <div v-if="s.name && s.name !== s.email" class="text-xs text-gray-500 dark:text-zinc-400">{{ s.email }}</div>
             </li>
           </ul>
         </div>
@@ -135,12 +146,24 @@
 
         <div v-if="editor" class="flex items-center space-x-3 ml-2">
 
-                                <select v-if="editor && !props.isHtml && config?.lthostport && config?.lthostport !==''" v-model="spellLanguage" class="text-xs border border-gray-300 rounded p-1 dark:border-zinc-700">
+          <div role="radiogroup" aria-label="Format du message" data-format-toggle
+            class="inline-flex rounded-md border border-gray-300 overflow-hidden text-xs dark:border-zinc-700">
+            <button type="button" role="radio" :aria-checked="htmlMode" title="Message mis en forme (HTML)"
+              class="px-2 py-1 transition-colors"
+              :class="htmlMode ? 'bg-blue-600 text-white' : 'text-gray-600 hover:bg-gray-100 dark:text-zinc-400 dark:hover:bg-zinc-800'"
+              @click="setFormat(true)">HTML</button>
+            <button type="button" role="radio" :aria-checked="!htmlMode" title="Texte brut, sans mise en forme"
+              class="px-2 py-1 border-l border-gray-300 transition-colors dark:border-zinc-700"
+              :class="!htmlMode ? 'bg-blue-600 text-white' : 'text-gray-600 hover:bg-gray-100 dark:text-zinc-400 dark:hover:bg-zinc-800'"
+              @click="setFormat(false)">Texte</button>
+          </div>
+
+                                <select v-if="editor && !htmlMode && config?.lthostport && config?.lthostport !==''" v-model="spellLanguage" class="text-xs border border-gray-300 rounded p-1 dark:border-zinc-700">
               <option value="fr">Français</option>
               <option value="en-US">English</option>
             </select>
 
-            <button v-if="editor && !props.isHtml && config?.lthostport && config?.lthostport !==''" @click="checkSpelling" :disabled="isCheckingSpelling || !props.config?.lthostport"
+            <button v-if="editor && !htmlMode && config?.lthostport && config?.lthostport !==''" @click="checkSpelling" :disabled="isCheckingSpelling || !props.config?.lthostport"
               class="px-3 py-1.5 text-sm bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-md transition-colors dark:bg-blue-900/30 dark:text-blue-300 dark:hover:bg-blue-900/50">
               {{ isCheckingSpelling ? 'Vérification...' : "Vérifier l'orthographe" }}
             </button>
@@ -197,45 +220,114 @@
         <div class="flex-1 border border-gray-300 rounded-md overflow-hidden bg-white flex flex-col dark:border-zinc-700 dark:bg-zinc-900">
 
           <!-- Barre d'outils Tiptap (Masquée si isHtml est faux) -->
-          <div v-if="props.isHtml && editor"
-            class="flex flex-wrap items-center gap-1 p-2 border-b border-gray-200 bg-gray-50 flex-shrink-0 z-20 dark:border-zinc-800 dark:bg-zinc-800/50">
-            <button @click="editor.chain().focus().toggleHeading({ level: 1 }).run()"
-              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('heading', { level: 1 }) }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 font-bold w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">H1</button>
-            <button @click="editor.chain().focus().toggleHeading({ level: 2 }).run()"
-              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('heading', { level: 2 }) }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 font-bold w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">H2</button>
-
-            <button @click="editor.chain().focus().toggleBold().run()"
-              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('bold') }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 font-bold w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">B</button>
-            <button @click="editor.chain().focus().toggleItalic().run()"
-              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('italic') }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 italic w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">I</button>
-            <button @click="editor.chain().focus().toggleStrike().run()"
-              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('strike') }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 line-through w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">S</button>
-            <div class="w-px h-5 bg-gray-300 mx-1 dark:bg-zinc-600"></div>
-            <button @click="editor.chain().focus().toggleBulletList().run()"
-              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('bulletList') }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">•</button>
-            <button @click="editor.chain().focus().toggleOrderedList().run()"
-              :class="{ 'bg-gray-200 dark:bg-zinc-700': editor.isActive('orderedList') }"
-              class="p-1.5 rounded hover:bg-gray-200 text-gray-700 w-8 h-8 dark:hover:bg-zinc-700 dark:text-zinc-300">1.</button>
+          <div v-if="htmlMode && editor" role="toolbar" aria-label="Mise en forme" data-compose-toolbar
+            class="relative flex flex-wrap items-center gap-0.5 p-1.5 border-b border-gray-200 bg-gray-50 flex-shrink-0 z-20 dark:border-zinc-800 dark:bg-zinc-800/50">
+            <button type="button" :class="tbClass(false)" title="Annuler (Ctrl+Z)" aria-label="Annuler"
+              :disabled="!editor.can().undo()" @click="editor.chain().focus().undo().run()">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 15 3 9l6-6M3 9h12a6 6 0 0 1 0 12h-3"/></svg>
+            </button>
+            <button type="button" :class="tbClass(false)" title="Rétablir (Ctrl+Maj+Z)" aria-label="Rétablir"
+              :disabled="!editor.can().redo()" @click="editor.chain().focus().redo().run()">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="m15 15 6-6-6-6m6 6H9a6 6 0 0 0 0 12h3"/></svg>
+            </button>
             <div class="w-px h-5 bg-gray-300 mx-1 dark:bg-zinc-600"></div>
 
-            <select v-model="spellLanguage" class="text-xs border border-gray-300 rounded p-1 dark:border-zinc-700">
-              <option value="fr">Français</option>
-              <option value="en-US">English</option>
-            </select>
+            <button type="button" :class="tbClass(editor.isActive('heading', { level: 1 }))" class="font-bold" title="Titre 1" aria-label="Titre 1"
+              @click="editor.chain().focus().toggleHeading({ level: 1 }).run()">H1</button>
+            <button type="button" :class="tbClass(editor.isActive('heading', { level: 2 }))" class="font-bold" title="Titre 2" aria-label="Titre 2"
+              @click="editor.chain().focus().toggleHeading({ level: 2 }).run()">H2</button>
+            <div class="w-px h-5 bg-gray-300 mx-1 dark:bg-zinc-600"></div>
 
-            <button @click="checkSpelling" :disabled="isCheckingSpelling || !props.config?.lthostport"
-              class="px-3 py-1.5 text-sm bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-md transition-colors dark:bg-blue-900/30 dark:text-blue-300 dark:hover:bg-blue-900/50">
-              {{ isCheckingSpelling ? 'Vérification...' : "Vérifier l'orthographe" }}
+            <button type="button" :class="tbClass(editor.isActive('bold'))" class="font-bold" title="Gras (Ctrl+B)" aria-label="Gras"
+              @click="editor.chain().focus().toggleBold().run()">B</button>
+            <button type="button" :class="tbClass(editor.isActive('italic'))" class="italic font-serif" title="Italique (Ctrl+I)" aria-label="Italique"
+              @click="editor.chain().focus().toggleItalic().run()">I</button>
+            <button type="button" :class="tbClass(editor.isActive('underline'))" class="underline" title="Souligné (Ctrl+U)" aria-label="Souligné"
+              @click="editor.chain().focus().toggleUnderline().run()">U</button>
+            <button type="button" :class="tbClass(editor.isActive('strike'))" class="line-through" title="Barré" aria-label="Barré"
+              @click="editor.chain().focus().toggleStrike().run()">S</button>
+
+            <!-- Couleur du texte -->
+            <div class="relative">
+              <button type="button" :class="tbClass(colorMenuOpen)" class="flex-col !gap-0" title="Couleur du texte" aria-label="Couleur du texte"
+                :aria-expanded="colorMenuOpen" @click.stop="colorMenuOpen = !colorMenuOpen">
+                <span class="leading-none font-semibold">A</span>
+                <span class="block w-4 h-1 rounded-sm" :style="{ backgroundColor: editor.getAttributes('textStyle').color || 'currentColor' }"></span>
+              </button>
+              <div v-if="colorMenuOpen" data-color-menu @click.stop
+                class="absolute left-0 top-full mt-1 z-30 flex gap-1 p-1.5 bg-white border border-gray-200 rounded-md shadow-lg dark:bg-zinc-900 dark:border-zinc-700">
+                <button v-for="c in TEXT_COLORS" :key="c.value" type="button" :title="c.label" :aria-label="c.label"
+                  class="w-5 h-5 rounded-full border border-gray-300 dark:border-zinc-600" :style="{ backgroundColor: c.value }"
+                  @click="applyColor(c.value)"></button>
+                <button type="button" title="Couleur par défaut" aria-label="Couleur par défaut"
+                  class="w-5 h-5 rounded-full border border-gray-300 text-[10px] leading-none text-gray-500 dark:border-zinc-600 dark:text-zinc-400"
+                  @click="applyColor(null)">×</button>
+              </div>
+            </div>
+            <button type="button" :class="tbClass(editor.isActive('highlight'))" title="Surligner" aria-label="Surligner"
+              @click="editor.chain().focus().toggleHighlight({ color: HIGHLIGHT_COLOR }).run()">
+              <span class="px-0.5 rounded-sm text-gray-900" :style="{ backgroundColor: HIGHLIGHT_COLOR }">ab</span>
+            </button>
+            <div class="w-px h-5 bg-gray-300 mx-1 dark:bg-zinc-600"></div>
+
+            <button v-for="a in ALIGNMENTS" :key="a.value" type="button" :class="tbClass(editor.isActive({ textAlign: a.value }))"
+              :title="a.label" :aria-label="a.label" @click="editor.chain().focus().setTextAlign(a.value).run()">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" :d="a.path"/></svg>
+            </button>
+            <div class="w-px h-5 bg-gray-300 mx-1 dark:bg-zinc-600"></div>
+
+            <button type="button" :class="tbClass(editor.isActive('bulletList'))" title="Liste à puces" aria-label="Liste à puces"
+              @click="editor.chain().focus().toggleBulletList().run()">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M9 6h11M9 12h11M9 18h11"/><circle cx="4" cy="6" r="1" fill="currentColor"/><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="4" cy="18" r="1" fill="currentColor"/></svg>
+            </button>
+            <button type="button" :class="tbClass(editor.isActive('orderedList'))" title="Liste numérotée" aria-label="Liste numérotée"
+              @click="editor.chain().focus().toggleOrderedList().run()">1.</button>
+            <button type="button" :class="tbClass(editor.isActive('blockquote'))" title="Citation" aria-label="Citation"
+              @click="editor.chain().focus().toggleBlockquote().run()">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M7 7h4v4c0 3-1.5 5-4 6l-.7-1.2C7.8 15 8.5 13.7 8.6 12H7V7Zm8 0h4v4c0 3-1.5 5-4 6l-.7-1.2c1.5-.8 2.2-2.1 2.3-3.8H15V7Z"/></svg>
+            </button>
+            <div class="w-px h-5 bg-gray-300 mx-1 dark:bg-zinc-600"></div>
+
+            <button type="button" :class="tbClass(editor.isActive('link') || linkPopover.show)" title="Lien (Ctrl+K)" aria-label="Lien"
+              data-link-button @click.stop="openLinkPopover">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
+            </button>
+            <button type="button" :class="tbClass(false)" title="Insérer une image" aria-label="Insérer une image"
+              @click="imageInput?.click()">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path stroke-linejoin="round" d="m21 16-5-5-9 9"/></svg>
+            </button>
+            <input ref="imageInput" type="file" class="hidden" multiple :accept="INLINE_IMAGE_TYPES.join(',')" @change="onImageInput" />
+            <button type="button" :class="tbClass(false)" title="Effacer la mise en forme" aria-label="Effacer la mise en forme"
+              @click="clearFormatting">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 5h12M12 5l-3 14M4 20 20 4"/></svg>
             </button>
 
+            <div class="flex items-center gap-1 ml-auto">
+              <select v-model="spellLanguage" class="text-xs border border-gray-300 rounded p-1 dark:border-zinc-700">
+                <option value="fr">Français</option>
+                <option value="en-US">English</option>
+              </select>
+
+              <button type="button" @click="checkSpelling" :disabled="isCheckingSpelling || !props.config?.lthostport"
+                class="px-3 py-1.5 text-sm bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-md transition-colors dark:bg-blue-900/30 dark:text-blue-300 dark:hover:bg-blue-900/50">
+                {{ isCheckingSpelling ? 'Vérification...' : "Vérifier l'orthographe" }}
+              </button>
+            </div>
+
+            <!-- Popover de lien -->
+            <div v-if="linkPopover.show" data-link-popover @click.stop
+              class="absolute left-2 top-full mt-1 z-30 flex flex-wrap items-center gap-2 p-2 w-[min(28rem,calc(100%-1rem))] bg-white border border-gray-200 rounded-md shadow-lg dark:bg-zinc-900 dark:border-zinc-700">
+              <input ref="linkInput" v-model="linkPopover.url" type="text" inputmode="url" placeholder="https://… ou adresse e-mail"
+                aria-label="Adresse du lien" @keydown.enter.prevent="applyLink" @keydown.esc.prevent="closeLinkPopover(true)"
+                class="flex-1 min-w-0 px-2 py-1 text-sm border border-gray-300 rounded bg-transparent text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:border-zinc-700 dark:text-zinc-100" />
+              <button type="button" class="px-2 py-1 text-xs text-white bg-blue-600 rounded hover:bg-blue-700" @click="applyLink">Appliquer</button>
+              <button v-if="linkPopover.editing" type="button" class="px-2 py-1 text-xs text-red-600 rounded hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/30" @click="removeLink">Retirer</button>
+              <button type="button" class="px-2 py-1 text-xs text-gray-600 rounded hover:bg-gray-100 dark:text-zinc-400 dark:hover:bg-zinc-800" @click="closeLinkPopover(true)">Annuler</button>
+              <p v-if="linkPopover.error" class="w-full text-xs text-red-600 dark:text-red-400">{{ linkPopover.error }}</p>
+            </div>
           </div>
-          
+          <div v-if="imageError" role="alert" data-image-error class="px-3 py-1 text-xs text-red-700 bg-red-50 border-b border-red-200 dark:text-red-300 dark:bg-red-900/30 dark:border-red-800">{{ imageError }}</div>
+
 
           <!-- ZONE DE TEXTE ET CALQUES (RELATIVE) -->
           <!-- ref="editorAreaRef" est appliqué ici pour calculer les coordonnées justes sous la toolbar -->
@@ -243,7 +335,7 @@
 
             <!-- Zone d'édition Tiptap (Étirée aux 4 coins via absolute inset-0) -->
             <editor-content :editor="editor" class="absolute inset-0 overflow-y-auto outline-none tiptap-container"
-              :class="{ 'is-plain-text': !props.isHtml }" />
+              :class="{ 'is-plain-text': !htmlMode }" />
 
             <!-- Calques des erreurs LT (Étirés aussi) -->
             <div class="absolute inset-0 pointer-events-none overflow-hidden z-10">
@@ -260,8 +352,7 @@
           </div>
         </div>
 
-        <!-- INSÉRER ICI VOTRE COMPOSANT AI Copilot -->
-        <AiCopilot v-if="config?.llm && config?.llm.api_key && config?.llm.api_url && config?.llm.model" 
+        <AiCopilot v-if="config?.llm && config?.llm.api_key && config?.llm.api_url && config?.llm.model"
         layout="vertical" 
         @insert-text="handleAiInsertion" :email-context="form.body" :selection="editorSelection" />
 
@@ -296,16 +387,23 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, reactive, watch, onMounted, onBeforeUnmount, onUnmounted, nextTick } from 'vue'
 import { invoke } from '@tauri-apps/api/core' // Tauri v2
-import { open } from '@tauri-apps/plugin-dialog' // API native pour ouvrir l'explorateur de fichiers
+import { open, ask } from '@tauri-apps/plugin-dialog' // API native pour ouvrir l'explorateur de fichiers
 import { defaultDialogDir } from '../utils/dialogDir'
 import { sanitizeQuotedHtml } from '../utils/emailHtml'
+import { draftsFolderOf } from '../utils/drafts'
+import { emailOf } from '../utils/ownAddress'
 
-import { useEditor, EditorContent } from '@tiptap/vue-3'
+import { useEditor, EditorContent, Extension, Node as TiptapNode, mergeAttributes, type JSONContent } from '@tiptap/vue-3'
+import { isUnchangedSignature, normalizeDelimiter, signatureNode } from '../utils/signature'
 import StarterKit from '@tiptap/starter-kit'
+import Image from '@tiptap/extension-image'
+import TextAlign from '@tiptap/extension-text-align'
+import { TextStyle, Color } from '@tiptap/extension-text-style'
+import Highlight from '@tiptap/extension-highlight'
 
-import { AddressMatch, AppConfig, CopilotSelection, ErrorOverlay, LTMatch, Message, MessageDto } from '../types';
+import { AddressMatch, AppConfig, CopilotSelection, DraftState, ErrorOverlay, LTMatch, Message, MessageDto, ReplyMode } from '../types';
 import AiCopilot from './AiCopilot.vue'
 
 // Types
@@ -313,6 +411,8 @@ interface AttachmentUI {
   path: string
   name: string
   isPart: boolean
+  /** Message entier joint en message/rfc822 (transfert en pièce jointe). */
+  isMessage?: boolean
   messageId?: string
   part?: number
 
@@ -321,7 +421,7 @@ interface AttachmentUI {
 // Props
 const props = defineProps<{
   messageId: string
-  replyMode: 'reply' | 'reply-all' | 'forward' | 'editasnew' | 'new' | 'none'
+  replyMode: ReplyMode
   tabsId: string,
   isHtml: boolean,
   message: MessageDto | null
@@ -330,12 +430,36 @@ const props = defineProps<{
   initialText?: string
   /** Nouveau message pré-rempli (ex. lien mailto: de désinscription). */
   prefill?: { to: string; subject: string; body: string }
+  /** Brouillon à rouvrir (replyMode « draft »). */
+  draftId?: string
 }>()
 
+/** Mode et message d'origine : ceux des props, ou ceux du brouillon rouvert. */
+const originMode = ref<ReplyMode>(props.replyMode === 'draft' ? 'new' : props.replyMode)
+const originId = ref(props.replyMode === 'draft' ? '' : props.messageId)
+
+
+// --- FORMAT DU MESSAGE (HTML ou texte brut) ---
+// Un nouveau message reprend le dernier format choisi pour un nouveau message ;
+// une réponse suit le format du message d'origine. Modifiable à tout moment.
+const FORMAT_KEY = 'compose.format'
+const storedFormat = (): 'html' | 'text' | null => {
+  try {
+    const v = localStorage.getItem(FORMAT_KEY)
+    return v === 'html' || v === 'text' ? v : null
+  } catch {
+    return null
+  }
+}
+/** Transfert en pièce jointe : corps vide, le message d'origine part en .eml. */
+const forwardAsAttachment = props.replyMode === 'forward-attachment'
+const htmlMode = ref(props.replyMode === 'new' || forwardAsAttachment ? storedFormat() !== 'text' : props.isHtml)
 
 const emit = defineEmits<{
   (e: 'close', id: string): void
   (e: 'sent', id: string): void
+  /** Nouvelle version du brouillon (Message-ID). */
+  (e: 'draft-saved', tabId: string, draftId: string): void
 }>()
 const isSearching = ref<Record<string, boolean>>({ to: false, cc: false, bcc: false });
 const recipients = ref<Record<string, AddressMatch[]>>({ to: [], cc: [], bcc: [] });
@@ -501,13 +625,424 @@ const form = reactive({
 
 const editorSelection = ref<CopilotSelection | null>(null)
 
+/** `In-Reply-To` / `References` de la réponse, fournis par `notmuch reply`. */
+const threadHeaders = { inReplyTo: '', references: '' }
+
+// --- BARRE D'OUTILS : constantes ---
+const tbClass = (active: boolean) => [
+  'inline-flex items-center justify-center gap-0.5 min-w-8 h-8 px-1.5 rounded text-sm text-gray-700 hover:bg-gray-200',
+  'disabled:opacity-40 disabled:hover:bg-transparent dark:text-zinc-300 dark:hover:bg-zinc-700',
+  active ? 'bg-gray-200 dark:bg-zinc-700' : '',
+]
+const TEXT_COLORS = [
+  { label: 'Noir', value: '#111827' },
+  { label: 'Gris', value: '#6b7280' },
+  { label: 'Rouge', value: '#dc2626' },
+  { label: 'Orange', value: '#ea580c' },
+  { label: 'Vert', value: '#16a34a' },
+  { label: 'Bleu', value: '#2563eb' },
+  { label: 'Violet', value: '#7c3aed' },
+]
+const HIGHLIGHT_COLOR = '#fef08a'
+const ALIGNMENTS = [
+  { value: 'left', label: 'Aligner à gauche', path: 'M4 6h16M4 12h10M4 18h14' },
+  { value: 'center', label: 'Centrer', path: 'M4 6h16M7 12h10M5 18h14' },
+  { value: 'right', label: 'Aligner à droite', path: 'M4 6h16M10 12h10M6 18h14' },
+]
+
+// --- IMAGES INLINE ---
+// Les octets restent ici ; l'éditeur n'affiche qu'une URL blob: et l'identifiant.
+// Le HTML (form.body, copilote, historique) ne contient donc jamais de base64.
+// À l'envoi, chaque image devient une partie `cid:` d'un multipart/related.
+const INLINE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+const MAX_INLINE_IMAGE_BYTES = 5 * 1024 * 1024
+const MAX_INLINE_TOTAL_BYTES = 20 * 1024 * 1024
+interface InlineImage { blob: Blob, url: string, name: string, cid: string }
+const inlineImages = new Map<string, InlineImage>()
+const imageError = ref('')
+const imageInput = ref<HTMLInputElement | null>(null)
+
+/**
+ * N'accepte que les images insérées dans cette fenêtre (`data-inline-id` connu) :
+ * les images distantes d'un message cité ou d'un collage HTML sont ignorées,
+ * donc jamais chargées (pas de pixel de suivi) ni renvoyées.
+ */
+const InlineImageNode = Image.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      inlineId: {
+        default: null,
+        parseHTML: (el: HTMLElement) => el.getAttribute('data-inline-id'),
+        renderHTML: (attrs: { inlineId?: string | null }) => attrs.inlineId ? { 'data-inline-id': attrs.inlineId } : {},
+      },
+    }
+  },
+  parseHTML() {
+    return [{
+      tag: 'img[data-inline-id]',
+      getAttrs: (el: HTMLElement) => {
+        const img = inlineImages.get(el.getAttribute('data-inline-id') || '')
+        return img ? { src: img.url, inlineId: el.getAttribute('data-inline-id'), alt: img.name } : false
+      },
+    }]
+  },
+}).configure({ inline: true, allowBase64: false })
+
+/** Bloc signature (`<div data-signature>`), retrouvé au changement de compte. */
+const SignatureNode = TiptapNode.create({
+  name: 'signature',
+  group: 'block',
+  content: 'block+',
+  defining: true,
+  parseHTML: () => [{ tag: 'div[data-signature]' }],
+  renderHTML: ({ HTMLAttributes }) => ['div', mergeAttributes(HTMLAttributes, { 'data-signature': '', class: 'signature' }), 0],
+})
+
+const LinkShortcut = Extension.create({
+  name: 'linkShortcut',
+  addKeyboardShortcuts() {
+    return {
+      'Mod-k': () => {
+        if (htmlMode.value) openLinkPopover()
+        return htmlMode.value
+      },
+    }
+  },
+})
+
+/** Raison du refus d'une image (format, taille, total du message), ou null. */
+const refuseInlineImage = (type: string, size: number, name: string): string | null => {
+  if (!INLINE_IMAGE_TYPES.includes(type.toLowerCase())) {
+    return `Format d'image non pris en charge : ${name || type} (PNG, JPEG, GIF ou WebP).`
+  }
+  if (size > MAX_INLINE_IMAGE_BYTES) return `Image trop volumineuse : ${name || 'image'} (5 Mo maximum).`
+  let total = size
+  inlineImages.forEach(img => { total += img.blob.size })
+  if (total > MAX_INLINE_TOTAL_BYTES) return `Images trop volumineuses : 20 Mo maximum au total (${name || 'image'}).`
+  return null
+}
+
+const registerInlineImage = (blob: Blob, fileName: string) => {
+  const id = crypto.randomUUID()
+  const name = fileName || `image.${blob.type.split('/')[1] || 'png'}`
+  const img = { blob, url: URL.createObjectURL(blob), name, cid: `img-${id}@notmuchtauri` }
+  inlineImages.set(id, img)
+  return { id, ...img }
+}
+
+/** Content-ID comparable : sans chevrons, décodé (RFC 2392), en minuscules. */
+const normalizeCid = (cid: string): string => {
+  let value = cid.trim().replace(/^<|>$/g, '')
+  try {
+    value = decodeURIComponent(value)
+  } catch {
+    // CID mal encodé : comparé tel quel.
+  }
+  return value.toLowerCase()
+}
+
+/**
+ * Reprend dans le HTML cité (réponse, transfert, modifier) les images `cid:` du
+ * message d'origine : leurs octets sont lus dans la partie MIME correspondante et
+ * enregistrés comme des images inline de ce brouillon (nouveau CID à l'envoi).
+ * Les images distantes et les `cid:` sans partie restent ignorés par l'éditeur.
+ */
+const adoptQuotedImages = async (html: string, message: MessageDto | null): Promise<string> => {
+  const parts = (message?.inlineImages ?? []).filter(p => p.contentId)
+  if (!message || !parts.length || !/cid:/i.test(html)) return html
+  const byCid = new Map(parts.map(p => [normalizeCid(p.contentId!), p]))
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html')
+  const adopted = new Map<number, { id: string, url: string, name: string } | null>()
+  for (const imgEl of doc.querySelectorAll('img')) {
+    const src = imgEl.getAttribute('src') || ''
+    const part = /^cid:/i.test(src) ? byCid.get(normalizeCid(src.slice(4))) : undefined
+    if (!part) continue
+    if (!adopted.has(part.partId)) {
+      let img: { id: string, url: string, name: string } | null = null
+      try {
+        if (INLINE_IMAGE_TYPES.includes(part.contentType.toLowerCase())) {
+          const bytes = await invoke<ArrayBuffer>('get_message_part_bytes', { messageId: message.id, partId: part.partId })
+          if (!refuseInlineImage(part.contentType, bytes.byteLength, part.filename)) {
+            img = registerInlineImage(new Blob([bytes], { type: part.contentType.toLowerCase() }), part.filename)
+          }
+        }
+      } catch (error) {
+        console.error(`Image citée illisible (partie ${part.partId})`, error)
+      }
+      adopted.set(part.partId, img)
+    }
+    const img = adopted.get(part.partId)
+    if (!img) continue
+    imgEl.setAttribute('src', img.url)
+    imgEl.setAttribute('data-inline-id', img.id)
+    if (!imgEl.getAttribute('alt')) imgEl.setAttribute('alt', img.name)
+  }
+  const skipped = [...adopted.values()].filter(v => !v).length
+  if (skipped) {
+    imageError.value = skipped === 1
+      ? '1 image du message d\'origine n\'a pas été reprise (format ou taille).'
+      : `${skipped} images du message d'origine n'ont pas été reprises (format ou taille).`
+  }
+  return doc.body.innerHTML
+}
+
+const addInlineImages = (files: File[], pos?: number): boolean => {
+  if (!htmlMode.value || !editor.value) return false
+  const images = files.filter(f => f.type.startsWith('image/'))
+  if (!images.length) return false
+  imageError.value = ''
+  const nodes = []
+  for (const file of images) {
+    const refused = refuseInlineImage(file.type, file.size, file.name)
+    if (refused) {
+      imageError.value = refused
+      continue
+    }
+    const img = registerInlineImage(file, file.name)
+    nodes.push({ type: 'image', attrs: { src: img.url, alt: img.name, inlineId: img.id } })
+  }
+  if (nodes.length) {
+    const chain = editor.value.chain().focus()
+    if (pos !== undefined) chain.insertContentAt(pos, nodes).run()
+    else chain.insertContent(nodes).run()
+  }
+  return true
+}
+
+const onImageInput = (event: Event) => {
+  const input = event.target as HTMLInputElement
+  addInlineImages([...(input.files ?? [])])
+  input.value = ''
+}
+
+const blobToBase64 = (blob: Blob): Promise<string> => new Promise((resolve, reject) => {
+  const reader = new FileReader()
+  reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''))
+  reader.onerror = () => reject(reader.error)
+  reader.readAsDataURL(blob)
+})
+
+// --- COULEUR, LIENS, EFFACEMENT ---
+const colorMenuOpen = ref(false)
+const applyColor = (color: string | null) => {
+  const chain = editor.value?.chain().focus()
+  if (color) chain?.setColor(color).run()
+  else chain?.unsetColor().run()
+  colorMenuOpen.value = false
+}
+
+const clearFormatting = () => {
+  editor.value?.chain().focus().unsetAllMarks().clearNodes().unsetTextAlign().run()
+}
+
+const linkPopover = reactive({ show: false, url: '', editing: false, error: '' })
+const linkInput = ref<HTMLInputElement | null>(null)
+
+const openLinkPopover = () => {
+  if (!editor.value) return
+  colorMenuOpen.value = false
+  const href = editor.value.getAttributes('link').href as string | undefined
+  Object.assign(linkPopover, { show: true, url: href ?? '', editing: !!href, error: '' })
+  nextTick(() => linkInput.value?.select())
+}
+
+const closeLinkPopover = (refocus = false) => {
+  linkPopover.show = false
+  if (refocus) editor.value?.commands.focus()
+}
+
+/** Complète l'adresse saisie (schéma, mailto:) ; null si elle n'est pas acceptable. */
+const normalizeLink = (raw: string): string | null => {
+  const url = raw.trim()
+  if (/^[^\s@/:]+@[^\s@/]+\.[^\s@/]+$/.test(url)) return `mailto:${url}`
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`
+  try {
+    const parsed = new URL(withScheme)
+    if (!['http:', 'https:', 'mailto:'].includes(parsed.protocol)) return null
+    if (parsed.protocol !== 'mailto:' && !parsed.hostname) return null
+    return withScheme
+  } catch {
+    return null
+  }
+}
+
+const applyLink = () => {
+  if (!editor.value) return
+  if (!linkPopover.url.trim()) return removeLink()
+  const href = normalizeLink(linkPopover.url)
+  if (!href) {
+    linkPopover.error = 'Adresse invalide : http(s) ou e-mail uniquement.'
+    return
+  }
+  const { empty } = editor.value.state.selection
+  const chain = editor.value.chain().focus()
+  if (empty && !editor.value.isActive('link')) {
+    // Pas de sélection : l'adresse devient le texte du lien.
+    const text = href.replace(/^mailto:/, '')
+    chain.insertContent({ type: 'text', text, marks: [{ type: 'link', attrs: { href } }] }).run()
+  } else {
+    chain.extendMarkRange('link').setLink({ href }).run()
+  }
+  closeLinkPopover()
+}
+
+const removeLink = () => {
+  editor.value?.chain().focus().extendMarkRange('link').unsetLink().run()
+  closeLinkPopover()
+}
+
+/**
+ * Texte brut d'un HTML d'éditeur : une ligne par paragraphe (comme le mode texte),
+ * listes en « - » / « 1. », citations préfixées par « > », liens « texte <url> ».
+ */
+const htmlToPlainLines = (html: string): string[] => {
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html')
+  const inline = (node: Node): string => {
+    if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
+    if (!(node instanceof HTMLElement)) return ''
+    if (node.tagName === 'BR') return '\n'
+    if (node.tagName === 'IMG') return node.getAttribute('alt') ? `[${node.getAttribute('alt')}]` : ''
+    const inner = [...node.childNodes].map(inline).join('')
+    if (node.tagName === 'A') {
+      const target = (node.getAttribute('href') ?? '').replace(/^mailto:/i, '')
+      if (!target || inner.trim() === target) return inner || target
+      return inner.trim() ? `${inner} <${target}>` : target
+    }
+    return inner
+  }
+  const blocks = (parent: Element): string[] => {
+    const lines: string[] = []
+    let pending = ''
+    const flush = () => {
+      if (pending) lines.push(...pending.split('\n'))
+      pending = ''
+    }
+    for (const child of parent.childNodes) {
+      const tag = child instanceof HTMLElement ? child.tagName : ''
+      if (tag === 'UL' || tag === 'OL') {
+        flush()
+        let n = 1
+        for (const li of (child as HTMLElement).children) {
+          const marker = tag === 'OL' ? `${n++}. ` : '- '
+          const inner = blocks(li)
+          inner.forEach((line, i) => lines.push((i === 0 ? marker : ' '.repeat(marker.length)) + line))
+        }
+      } else if (tag === 'BLOCKQUOTE') {
+        flush()
+        lines.push(...blocks(child as HTMLElement).map(line => (line ? `> ${line}` : '>')))
+      } else if (/^(P|H[1-6]|DIV|LI|PRE)$/.test(tag)) {
+        flush()
+        lines.push(...blocks(child as HTMLElement))
+        if (!(child as HTMLElement).childNodes.length) lines.push('')
+      } else if (tag === 'HR') {
+        flush()
+        lines.push('---')
+      } else {
+        pending += inline(child)
+      }
+    }
+    flush()
+    return lines
+  }
+  return blocks(doc.body)
+}
+
+const plainLinesToHtml = (lines: string[]): string =>
+  lines.map(line => (line ? `<p>${escapeHtml(line)}</p>` : '<p></p>')).join('')
+
+/** Vrai si passer en texte brut perd quelque chose (mise en forme, images, structure). */
+const hasRichContent = (): boolean => {
+  let rich = false
+  editor.value?.state.doc.descendants(node => {
+    if (rich) return false
+    if (!['doc', 'paragraph', 'text', 'hardBreak', 'signature'].includes(node.type.name)) rich = true
+    else if (node.attrs.textAlign) rich = true
+    else if (node.marks.some(m => m.type.name !== 'link')) rich = true
+    return !rich
+  })
+  return rich
+}
+
+/** Passage en texte : chaque partie devient des lignes, le bloc signature reste un bloc. */
+const plainKeepingSignature = (html: string): string => {
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html')
+  let out = ''
+  let pending = ''
+  const flush = () => {
+    if (pending) out += plainLinesToHtml(htmlToPlainLines(pending))
+    pending = ''
+  }
+  for (const child of [...doc.body.childNodes]) {
+    if (child instanceof HTMLElement && child.matches('div[data-signature]')) {
+      flush()
+      out += `<div data-signature>${plainLinesToHtml(htmlToPlainLines(child.innerHTML))}</div>`
+    } else {
+      pending += child instanceof HTMLElement ? child.outerHTML : escapeHtml(child.textContent ?? '')
+    }
+  }
+  flush()
+  return out
+}
+
+/** HTML laissé en passant en texte : restauré tel quel si le texte n'a pas changé. */
+let htmlSnapshot: { html: string, text: string } | null = null
+
+const setFormat = async (html: boolean) => {
+  if (!editor.value || html === htmlMode.value) return
+  if (props.replyMode === 'new' || forwardAsAttachment) {
+    try { localStorage.setItem(FORMAT_KEY, html ? 'html' : 'text') } catch { /* stockage indisponible */ }
+  }
+  closeToolbarMenus()
+  spellingMatches.value = []
+  errorOverlays.value = []
+  if (html) {
+    htmlMode.value = true
+    if (htmlSnapshot && htmlSnapshot.text === form.body) editor.value.commands.setContent(htmlSnapshot.html)
+    htmlSnapshot = null
+    form.body = editor.value.getHTML()
+    return
+  }
+  if (hasRichContent()) {
+    const ok = await ask('La mise en forme et les images seront perdues en texte brut. Continuer ?', {
+      title: 'Passer en texte brut', kind: 'warning', okLabel: 'Passer en texte', cancelLabel: 'Annuler',
+    })
+    if (!ok) return
+  }
+  const previous = editor.value.getHTML()
+  htmlMode.value = false
+  editor.value.commands.setContent(plainKeepingSignature(previous))
+  form.body = editor.value.getText({ blockSeparator: '\n' })
+  htmlSnapshot = { html: previous, text: form.body }
+}
+
+const closeToolbarMenus = () => {
+  colorMenuOpen.value = false
+  linkPopover.show = false
+}
+
 // --- 1. INITIALISATION DE TIPTAP ---
 const editor = useEditor({
   extensions: [StarterKit.configure({
     heading: {
       levels: [1, 2, 3],
-    }
-  })
+    },
+    link: {
+      openOnClick: false,
+      autolink: true,
+      defaultProtocol: 'https',
+      protocols: ['mailto'],
+      isAllowedUri: (url, ctx) => ctx.defaultValidate(url) && /^(https?:|mailto:)/i.test(url),
+      HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer' },
+    },
+  }),
+  InlineImageNode,
+  SignatureNode,
+  TextStyle,
+  Color,
+  Highlight.configure({ multicolor: true }),
+  TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right'] }),
+  LinkShortcut,
   ],
   content: form.body,
   // Sélection courante, proposée au copilote comme contexte (conservée quand l'éditeur perd le focus).
@@ -518,7 +1053,7 @@ const editor = useEditor({
   },
   onUpdate: ({ editor }) => {
     // Synchronisation avec la variable form.body
-    form.body = props.isHtml ? editor.getHTML() : editor.getText()
+    form.body = htmlMode.value ? editor.getHTML() : editor.getText({ blockSeparator: '\n' })
 
     // Si l'utilisateur tape du texte, on efface les erreurs pour éviter les décalages
     if (spellingMatches.value.length > 0) {
@@ -531,6 +1066,16 @@ const editor = useEditor({
     attributes: {
       class: 'prose-sm sm:prose-base lg:prose-lg xl:prose-2xl w-full',
     },
+    // Images collées ou déposées : insérées inline (cid:) au lieu d'être perdues.
+    handlePaste: (_view, event) => addInlineImages([...(event.clipboardData?.files ?? [])]),
+    handleDrop: (view, event, _slice, moved) => {
+      if (moved) return false
+      const files = [...(event.dataTransfer?.files ?? [])]
+      if (!files.some(f => f.type.startsWith('image/'))) return false
+      const pos = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos
+      event.preventDefault()
+      return addInlineImages(files, pos)
+    },
     handleScrollToSelection: () => {
       updateOverlays()
       return false
@@ -541,6 +1086,7 @@ const editor = useEditor({
 const init = async () => {
 
   document.addEventListener('click', closeSpellMenu)
+  document.addEventListener('click', closeToolbarMenus)
   // On écoute le scroll de l'éditeur Tiptap
   if (editor.value?.view.dom) {
     editor.value.view.dom.addEventListener('scroll', updateOverlays)
@@ -551,7 +1097,9 @@ const init = async () => {
     form.account = defaultAccount ? defaultAccount.id : '';
   }
 
-  if (props.replyMode == 'editasnew') {
+  if (props.replyMode === 'draft') {
+    await restoreDraft()
+  } else if (props.replyMode == 'editasnew') {
     isLoading.value = true
 
 
@@ -575,13 +1123,11 @@ const init = async () => {
 
 
     form.subject = props.message?.subject || ''
-    if (!props.isHtml) {
-      form.body = `${props.message?.textBody}`
-      if (editor.value) {
-        editor.value.commands.setContent(escapeHtml(props.message?.textBody ?? ''))
-      }
+    if (!htmlMode.value) {
+      form.body = props.message?.textBody ?? ''
+      editor.value?.commands.setContent(plainLinesToHtml(form.body.split('\n')))
     } else {
-      form.body = sanitizeQuotedHtml(props.message?.htmlBody || '')
+      form.body = await adoptQuotedImages(sanitizeQuotedHtml(props.message?.htmlBody || ''), props.message)
       if (editor.value) {
         editor.value.commands.setContent(form.body)
       }
@@ -618,7 +1164,7 @@ const init = async () => {
           is_read: false,
           has_attachments: false
         }
-        if (props.message !== null && props.isHtml) {
+        if (props.message !== null && htmlMode.value) {
           mess = {
             id: props.message.id,
             subject: props.message.subject,
@@ -633,7 +1179,8 @@ const init = async () => {
         }
         const replyData: any = await invoke('get_reply_data', {
           messageId: props.messageId,
-          replyMode: props.replyMode,
+          // Sujet « Fwd: » et References comme un transfert intégré.
+          replyMode: forwardAsAttachment ? 'forward' : props.replyMode,
           message: mess
         })
 
@@ -657,17 +1204,29 @@ const init = async () => {
     })
 
         form.subject = replyData.subject || ''
+        // En-têtes de fil : la réponse rejoint la conversation ; un transfert
+        // n'a que References (rangé localement dans le fil d'origine).
+        if (['reply', 'reply-all', 'forward', 'forward-attachment'].includes(props.replyMode)) {
+          threadHeaders.inReplyTo = props.replyMode === 'reply' || props.replyMode === 'reply-all' ? replyData.inReplyTo || '' : ''
+          threadHeaders.references = replyData.references || ''
+        }
         const lead = props.initialText?.trim() ?? ''
-        if (!props.isHtml) {
+        if (forwardAsAttachment) {
+          // Rien à citer : le message d'origine est joint tel quel.
+          form.body = ''
+          editor.value?.commands.setContent('<p></p>')
+          const name = `${(props.message?.subject || 'message').trim() || 'message'}.eml`
+          attachments.value.push({ path: name, name, isPart: false, isMessage: true, messageId: props.messageId })
+        } else if (!htmlMode.value) {
+          leadBlocks = lead.split('\n').length
           form.body = `${lead}\n${replyData.body}`
-          if (editor.value) {
-            editor.value.commands.insertContent(`${escapeHtml(lead)}\n${escapeHtml(replyData.body)} `)
-          }
+          editor.value?.commands.setContent(plainLinesToHtml(form.body.split('\n')))
         } else {
           const leadHtml = lead
             ? lead.split(/\n{2,}/).map(p => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')
             : '<p></p>'
-          form.body = leadHtml + sanitizeQuotedHtml(replyData.bodyhtml)
+          leadBlocks = lead ? lead.split(/\n{2,}/).length : 1
+          form.body = leadHtml + await adoptQuotedImages(sanitizeQuotedHtml(replyData.bodyhtml), props.message)
           if (editor.value) {
             editor.value.commands.setContent(form.body)
           }
@@ -710,6 +1269,11 @@ const init = async () => {
 onMounted(async () => {
   await init();
   applyPrefill();
+  addInitialSignature()
+  await nextTick()
+  // Le message tel qu'ouvert n'est pas un brouillon : seule une modification l'est.
+  lastSaved = snapshot()
+  ready = true
 })
 
 function applyPrefill() {
@@ -761,12 +1325,6 @@ const addAttachments = async () => {
   }
 }
 
-/**
- * Updates the editor content using the Quill API
- * @param text The text to set in the editor
- */
-
-
 const removeAttachment = (index: number) => {
   attachments.value.splice(index, 1)
 }
@@ -787,8 +1345,8 @@ const splitEmails = (emailsStr: string): string[] => {
  * Analyse le HTML généré par Tiptap et injecte les styles inline
  * obligatoires pour les clients mail (ex: blockquote).
  */
-const prepareHtmlForSending = (rawHtml: string): string => {
-  if (!rawHtml) return '';
+const prepareHtmlForSending = (rawHtml: string): { html: string, images: InlineImage[] } => {
+  if (!rawHtml) return { html: '', images: [] };
 
   // 1. On transforme le texte HTML en un véritable arbre DOM en mémoire
   const parser = new DOMParser();
@@ -807,10 +1365,82 @@ const prepareHtmlForSending = (rawHtml: string): string => {
     bq.setAttribute('style', `${currentStyle}${separator}${blockquoteStyle}`);
   });
 
-  // (Optionnel) : Vous pourriez faire la même chose ici pour les balises <img>, <a>, etc.
+  // Surlignage : couleur inline (certains clients ignorent <mark>).
+  doc.querySelectorAll<HTMLElement>('mark').forEach(mark => {
+    if (!mark.style.backgroundColor) mark.style.backgroundColor = HIGHLIGHT_COLOR
+  });
+
+  // Images inline : blob: → cid:, avec les octets à joindre.
+  const images: InlineImage[] = [];
+  doc.querySelectorAll('img').forEach(imgEl => {
+    const img = inlineImages.get(imgEl.getAttribute('data-inline-id') || '');
+    if (!img) {
+      imgEl.remove();
+      return;
+    }
+    imgEl.setAttribute('src', `cid:${img.cid}`);
+    imgEl.removeAttribute('data-inline-id');
+    if (!imgEl.getAttribute('alt')) imgEl.setAttribute('alt', img.name);
+    (imgEl as HTMLElement).style.maxWidth = '100%';
+    if (!imgEl.getAttribute('height')) (imgEl as HTMLElement).style.height = 'auto';
+    if (!images.includes(img)) images.push(img);
+  });
 
   // 4. On retourne le HTML propre et modifié
-  return doc.body.innerHTML;
+  return { html: doc.body.innerHTML, images };
+}
+
+/**
+ * Message à envoyer (ou à enregistrer comme brouillon). Le HTML et ses images
+ * sont lus avant tout await : l'appel reste valable pendant la fermeture.
+ */
+const buildPayload = async () => {
+    const selectedAccount = accounts.value?.find(a => a.id === form.account)
+    const fromAddress = selectedAccount?.email || ''
+
+    // Mappage de notre tableau d'interface vers l'objet Rust attendu
+    const attachmentPayload = attachments.value.map(file => ({
+      path: file.path,
+      isPart: file.isPart,
+      partId: file.isPart ? file.part : -1,
+      messageId: file.isPart || file.isMessage ? file.messageId : '',
+      isMessage: !!file.isMessage,
+      // On passe null (ou undefined) car le backend Rust a "Option<String>"
+      // Optionnel: On pourrait utiliser un package NPM "mime-types" côté JS, 
+      // ou laisser le Backend Rust deviner le mimetype (recommandé).
+      mimeType: null
+    }))
+
+    const prepared = htmlMode.value ? prepareHtmlForSending(form.body) : null
+    const finalBody = prepared ? prepared.html : normalizeDelimiter(form.body)
+    const inlineImagePayload: { cid: string, mimeType: string, fileName: string, data: string }[] =
+      await Promise.all((prepared?.images ?? []).map(async img => ({
+        cid: img.cid,
+        mimeType: img.blob.type,
+        fileName: img.name,
+        data: await blobToBase64(img.blob),
+      })))
+
+    const payload = {
+      inReplyTo: threadHeaders.inReplyTo || null,
+      references: threadHeaders.references || null,
+      // Message d'origine marqué « répondu » / « transféré » une fois parti.
+      markOriginal: originId.value && ['reply', 'reply-all', 'forward', 'forward-attachment'].includes(originMode.value)
+        ? { messageId: originId.value, tag: originMode.value === 'reply' || originMode.value === 'reply-all' ? 'replied' : 'passed' }
+        : null,
+      from: fromAddress,
+      to: splitEmails(form.to),
+      cc: splitEmails(form.cc),
+      bcc: splitEmails(form.bcc),
+      subject: form.subject,
+      body: finalBody,
+      isHtml: htmlMode.value,
+      attachments: attachmentPayload,
+      inlineImages: inlineImagePayload,
+      account: form.account,
+      sentFolder: form.account ? accounts.value?.find(a => a.id === form.account)?.sent_folder || props.config?.default_sent_folder : props.config?.default_sent_folder
+    }
+    return payload
 }
 
 // Ctrl/Cmd+Entrée : envoyer, avec les mêmes conditions que le bouton Envoyer.
@@ -824,38 +1454,7 @@ const sendEmail = async () => {
     errorMsg.value = '';
     successMsg.value = '';
 
-    const selectedAccount = accounts.value?.find(a => a.id === form.account)
-    const fromAddress = selectedAccount?.email || ''
-
-    // Mappage de notre tableau d'interface vers l'objet Rust attendu
-    const attachmentPayload = attachments.value.map(file => ({
-      path: file.path,
-      isPart: file.isPart,
-      partId: file.isPart ? file.part : -1,
-      messageId: file.isPart ? file.messageId : '',
-      // On passe null (ou undefined) car le backend Rust a "Option<String>"
-      // Optionnel: On pourrait utiliser un package NPM "mime-types" côté JS, 
-      // ou laisser le Backend Rust deviner le mimetype (recommandé).
-      mimeType: null
-    }))
-
-    let finalBody= form.body;
-    if (props.isHtml) {
-      finalBody = prepareHtmlForSending(form.body);
-    }
-
-    const payload = {
-      from: fromAddress,
-      to: splitEmails(form.to),
-      cc: splitEmails(form.cc),
-      bcc: splitEmails(form.bcc),
-      subject: form.subject,
-      body: finalBody,
-      isHtml: props.isHtml,
-      attachments: attachmentPayload,
-      account: form.account,
-      sentFolder: form.account ? accounts.value?.find(a => a.id === form.account)?.sent_folder || props.config?.default_sent_folder : props.config?.default_sent_folder
-    }
+    const payload = await buildPayload()
     if (payload.to.length === 0) {
       errorMsg.value = "Veuillez spécifier au moins un destinataire.";
       isSending.value = false;
@@ -863,6 +1462,13 @@ const sendEmail = async () => {
     }
 
     const outcome = await invoke<{ queued: boolean; reason: string | null }>('send_email', { payload })
+    // Parti ou en boîte d'envoi : le brouillon n'a plus lieu d'être.
+    sent = true
+    cancelDraftTimer()
+    if (draftId.value) {
+      invoke('draft_delete', { id: draftId.value }).catch(e => console.error('Brouillon non supprimé :', e))
+      draftId.value = ''
+    }
     successMsg.value = outcome.queued
       ? `Serveur injoignable : message placé dans la boîte d'envoi, il partira automatiquement.${outcome.reason ? ` (${outcome.reason})` : ''}`
       : "Message envoyé avec succès !";
@@ -881,9 +1487,282 @@ const sendEmail = async () => {
   }
 }
 
-const close = () => {
+// --- SIGNATURE ---
+// Ajoutée à l'ouverture d'un nouveau message, d'une réponse ou d'un transfert
+// (pas d'un brouillon ni d'« Éditer comme nouveau », qui l'ont déjà) ;
+// remplacée au changement de compte tant qu'elle n'a pas été modifiée.
+/** Blocs de tête (texte de l'utilisateur) avant la citation d'une réponse. */
+let leadBlocks: number | null = null
+const signatureOf = (accountId: string) => accounts.value?.find(a => a.id === accountId)?.signature
+const belowQuote = () => props.config?.signature_below_quote === true
+
+/** Le bloc signature du message et sa position, s'il y en a un. */
+function findSignature(): { pos: number, size: number, text: string } | null {
+  let found: { pos: number, size: number, text: string } | null = null
+  editor.value?.state.doc.forEach((node, offset) => {
+    if (!found && node.type.name === 'signature') {
+      found = { pos: offset, size: node.nodeSize, text: node.textBetween(0, node.content.size, '\n', '\n') }
+    }
+  })
+  return found
+}
+
+/** Position d'une signature ajoutée : fin du message, ou juste avant la citation. */
+function signaturePosition(): { pos: number, beforeQuote: boolean } {
+  const doc = editor.value!.state.doc
+  const atEnd = ['new', 'forward-attachment'].includes(originMode.value) || belowQuote()
+  if (atEnd) {
+    // Avant la ligne vide finale que l'éditeur garde toujours en bas.
+    const last = doc.lastChild
+    const pos = doc.childCount > 1 && last?.type.name === 'paragraph' && !last.content.size
+      ? doc.content.size - last.nodeSize
+      : doc.content.size
+    return { pos, beforeQuote: false }
+  }
+  let blocks = leadBlocks
+  if (blocks === null) {
+    // Plus de repère d'ouverture : avant l'en-tête de citation ou la citation.
+    blocks = doc.childCount
+    doc.forEach((node, _offset, index) => {
+      if (blocks !== doc.childCount) return
+      if (node.type.name === 'blockquote') blocks = index
+      else if (/a écrit|wrote|Message transféré|Forwarded message/i.test(node.textContent)) blocks = index
+    })
+  }
+  let pos = 0
+  doc.forEach((node, _offset, index) => { if (index < blocks!) pos += node.nodeSize })
+  return { pos, beforeQuote: blocks < doc.childCount }
+}
+
+function insertSignature(signature: string | null | undefined) {
+  const node = signatureNode(signature)
+  if (!node || !editor.value) return
+  const { pos, beforeQuote } = signaturePosition()
+  // Avant la citation, une ligne vide la sépare de l'en-tête « … a écrit : ».
+  const content: JSONContent[] = beforeQuote ? [node, { type: 'paragraph' }] : [node]
+  editor.value.chain().insertContentAt(pos, content, { updateSelection: false }).run()
+}
+
+function addInitialSignature() {
+  if (!['new', 'reply', 'reply-all', 'forward', 'forward-attachment'].includes(props.replyMode)) return
+  if (!editor.value || findSignature()) return
+  insertSignature(signatureOf(form.account))
+  editor.value.commands.setTextSelection(1)
+}
+
+watch(() => form.account, (account, previous) => {
+  if (!ready || !editor.value || account === previous) return
+  const current = findSignature()
+  if (current) {
+    // Modifiée à la main : on n'y touche pas.
+    if (!isUnchangedSignature(current.text, signatureOf(previous))) return
+    const next = signatureNode(signatureOf(account))
+    let to = current.pos + current.size
+    if (!next) {
+      // Retirée avant la citation : la ligne vide qui l'en séparait part aussi.
+      const doc = editor.value.state.doc
+      const after = doc.nodeAt(to)
+      if (after?.type.name === 'paragraph' && !after.content.size && to + after.nodeSize < doc.content.size) to += after.nodeSize
+    }
+    const chain = editor.value.chain().deleteRange({ from: current.pos, to })
+    if (next) chain.insertContentAt(current.pos, next, { updateSelection: false })
+    chain.run()
+  } else {
+    leadBlocks = null
+    insertSignature(signatureOf(account))
+  }
+})
+
+const close = async () => {
+  if (!sent && !discarded) await saveDraft()
   emit('close', props.tabsId)
 }
+
+// --- BROUILLONS ---
+// Enregistrés dans le dossier Drafts du compte (notmuch insert), 5 s après la
+// dernière modification, à la fermeture et quand l'onglet disparaît.
+const DRAFT_DELAY_MS = 5000
+const draftId = ref(props.replyMode === 'draft' ? props.draftId ?? '' : '')
+const draftSavedAt = ref<Date | null>(null)
+const draftSaving = ref(false)
+const draftError = ref('')
+let lastSaved = ''
+let ready = false
+let sent = false
+let discarded = false
+let draftTimer: ReturnType<typeof setTimeout> | null = null
+let saving: Promise<void> | null = null
+
+/** Ce qui fait un brouillon différent : comparé pour n'enregistrer que les changements. */
+const snapshot = () => JSON.stringify([form.account, form.to, form.cc, form.bcc, form.subject, form.body, htmlMode.value,
+  attachments.value.map(a => a.name)])
+
+function isEmpty() {
+  // La signature seule ne fait pas un message.
+  let text = ''
+  let hasImage = false
+  editor.value?.state.doc.forEach(node => {
+    if (node.type.name === 'signature') return
+    text += node.textContent
+    node.descendants(n => { if (n.type.name === 'image') hasImage = true })
+  })
+  return !form.to.trim() && !form.cc.trim() && !form.bcc.trim() && !form.subject.trim()
+    && !text.trim() && !hasImage && !attachments.value.length
+}
+
+function draftState(): DraftState {
+  return {
+    account: form.account || null,
+    isHtml: htmlMode.value,
+    mode: originMode.value,
+    originalId: originId.value || null,
+    inReplyTo: threadHeaders.inReplyTo || null,
+    references: threadHeaders.references || null,
+    bcc: splitEmails(form.bcc),
+    messageAttachments: attachments.value.filter(a => a.isMessage && a.messageId)
+      .map(a => ({ messageId: a.messageId!, name: a.name })),
+  }
+}
+
+function cancelDraftTimer() {
+  if (draftTimer) clearTimeout(draftTimer)
+  draftTimer = null
+}
+
+/** Enregistre le brouillon s'il a changé (une seule écriture à la fois). */
+async function saveDraft(): Promise<void> {
+  cancelDraftTimer()
+  if (!ready || sent || discarded || isSending.value) return
+  const snap = snapshot()
+  if (snap === lastSaved || (isEmpty() && !draftId.value)) return
+  // Lu tout de suite : l'onglet peut être en train de se fermer.
+  const payloadPromise = buildPayload()
+  const state = draftState()
+  if (saving) await saving.catch(() => {})
+  if (sent || discarded) return
+  const account = accounts.value?.find(a => a.id === form.account)
+  const previous = draftId.value
+  saving = (async () => {
+    draftSaving.value = true
+    try {
+      const saved = await invoke<{ id: string; message: MessageDto }>('draft_save', {
+        payload: await payloadPromise,
+        state,
+        folder: draftsFolderOf(account, props.config?.default_sent_folder),
+        previousId: previous || null,
+      })
+      // Les pièces jointes reprises de l'ancienne version pointent vers la nouvelle.
+      if (previous) {
+        const parts = [...saved.message.attachments]
+        for (const a of attachments.value) {
+          if (!a.isPart || a.messageId !== previous) continue
+          const i = parts.findIndex(p => p.filename === a.name)
+          if (i < 0) continue
+          a.messageId = saved.id
+          a.part = parts[i].partId
+          parts.splice(i, 1)
+        }
+      }
+      draftId.value = saved.id
+      lastSaved = snap
+      draftSavedAt.value = new Date()
+      draftError.value = ''
+      emit('draft-saved', props.tabsId, saved.id)
+    } catch (e) {
+      draftError.value = `Brouillon non enregistré : ${e}`
+    } finally {
+      draftSaving.value = false
+    }
+  })()
+  const current = saving
+  await current
+  if (saving === current) saving = null
+}
+
+watch(snapshot, () => {
+  if (!ready || sent || discarded) return
+  cancelDraftTimer()
+  draftTimer = setTimeout(() => { saveDraft() }, DRAFT_DELAY_MS)
+})
+
+/** « Supprimer le brouillon » : après confirmation, supprime et ferme. */
+async function discardDraft() {
+  const ok = await ask('Supprimer ce brouillon ? Il ne pourra pas être récupéré.', {
+    title: 'Supprimer le brouillon', kind: 'warning', okLabel: 'Supprimer', cancelLabel: 'Annuler',
+  })
+  if (!ok) return
+  discarded = true
+  cancelDraftTimer()
+  if (saving) await saving.catch(() => {})
+  try {
+    if (draftId.value) await invoke('draft_delete', { id: draftId.value })
+  } catch (e) {
+    discarded = false
+    draftError.value = `Brouillon non supprimé : ${e}`
+    return
+  }
+  emit('close', props.tabsId)
+}
+
+/** Rouvre un brouillon : son contenu et, s'il vient d'ici, l'état de la fenêtre. */
+async function restoreDraft() {
+  isLoading.value = true
+  try {
+    const loaded = await invoke<{ message: MessageDto; state: DraftState | null }>('draft_load', { id: props.draftId })
+    const m = loaded.message
+    const st = loaded.state
+    draftId.value = m.id
+    if (st) {
+      if (st.account && accounts.value?.some(a => a.id === st.account)) form.account = st.account
+      htmlMode.value = st.isHtml
+      originMode.value = (st.mode || 'new') as ReplyMode
+      originId.value = st.originalId ?? ''
+      threadHeaders.inReplyTo = st.inReplyTo ?? ''
+      threadHeaders.references = st.references ?? ''
+    } else {
+      // Brouillon d'un autre client : compte d'après l'expéditeur, format d'après le corps.
+      const sender = emailOf(m.from)
+      const account = accounts.value?.find(a => emailOf(a.email) === sender)
+      if (account) form.account = account.id
+      htmlMode.value = !!m.htmlBody
+    }
+    for (const field of ['to', 'cc'] as const) {
+      form[field] = m[field] || ''
+      for (const addr of splitEmails(m[field] || '')) recipients.value[field].push({ name: addr, email: addr })
+    }
+    if (st?.bcc.length) {
+      form.bcc = st.bcc.join(',')
+      for (const addr of st.bcc) recipients.value.bcc.push({ name: addr, email: addr })
+      showBcc.value = true
+    }
+    form.subject = m.subject || ''
+    if (htmlMode.value) {
+      form.body = await adoptQuotedImages(sanitizeQuotedHtml(m.htmlBody || ''), m)
+      editor.value?.commands.setContent(form.body)
+    } else {
+      editor.value?.commands.setContent(plainLinesToHtml((m.textBody ?? '').split('\n')))
+      form.body = editor.value?.getText({ blockSeparator: '\n' }) ?? m.textBody ?? ''
+    }
+    // Pièces jointes : celles du brouillon, sauf les messages joints (repris de l'état).
+    const forwarded = st?.messageAttachments ?? []
+    for (const a of m.attachments) {
+      if (forwarded.length && a.contentType.toLowerCase() === 'message/rfc822') continue
+      attachments.value.push({ path: a.filename, name: a.filename, part: a.partId, messageId: m.id, isPart: true })
+    }
+    for (const f of forwarded) {
+      attachments.value.push({ path: f.name, name: f.name, isPart: false, isMessage: true, messageId: f.messageId })
+    }
+  } catch (e) {
+    errorMsg.value = `Brouillon illisible : ${e}`
+  } finally {
+    isLoading.value = false
+  }
+}
+
+// Onglet fermé depuis la barre d'onglets : dernier enregistrement.
+onBeforeUnmount(() => {
+  if (!sent && !discarded) saveDraft()
+})
 
 
 
@@ -904,11 +1783,6 @@ const spellMenu = ref({
   match: null as LTMatch | null
 })
 
-// Conversion du texte brut en HTML pour l'initialisation de Tiptap
-let initialContent = form.body
-if (!props.isHtml && initialContent) {
-  initialContent = initialContent.split('\n').map(line => `<p>${line}</p>`).join('')
-}
 
 
 // --- 2. GESTION DES OFFSETS PROSEMIRROR ---
@@ -1045,7 +1919,7 @@ const applyCorrection = (replacementValue: string) => {
   checkSpelling()
 }
 
-// Pour l'intégration AI Copilot (Remplacement de la méthode Quill)
+// Pour l'intégration AI Copilot :
 // Si la réponse a été demandée sur une sélection, elle remplace cette sélection,
 // à condition que le texte n'ait pas changé entre-temps ; sinon insertion au curseur.
 const handleAiInsertion = (aiText: string, selection: CopilotSelection | null = null) => {
@@ -1075,7 +1949,10 @@ const handleAiInsertion = (aiText: string, selection: CopilotSelection | null = 
 // onMounted(() => )
 onUnmounted(() => {
   document.removeEventListener('click', closeSpellMenu)
+  document.removeEventListener('click', closeToolbarMenus)
   if (editor.value) editor.value.destroy()
+  inlineImages.forEach(img => URL.revokeObjectURL(img.url))
+  inlineImages.clear()
 }
 )
 
@@ -1132,12 +2009,38 @@ onUnmounted(() => {
 }
 
 
+/* Liens, images et surlignage dans l'éditeur */
+:deep(.ProseMirror a) {
+  color: #2563eb;
+  text-decoration: underline;
+  cursor: text;
+}
+:deep(.ProseMirror img) {
+  display: inline;
+  max-width: 100%;
+  height: auto;
+}
+:deep(.ProseMirror img.ProseMirror-selectednode) {
+  outline: 2px solid #3b82f6;
+}
+:deep(.ProseMirror mark) {
+  color: inherit;
+  padding: 0 0.1em;
+}
+
 /* Style TEXTE BRUT (si isHtml est faux) */
 .is-plain-text :deep(.ProseMirror) {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  font-size: 10px;
+  font-size: 13px;
+  line-height: 1.5;
   color: #374151;
   /* gray-700 */
+}
+
+@media (prefers-color-scheme: dark) {
+  .is-plain-text :deep(.ProseMirror) {
+    color: #d4d4d8; /* zinc-300 */
+  }
 }
 
 /* 
@@ -1165,5 +2068,7 @@ onUnmounted(() => {
 /* Retire les marges de paragraphe en mode texte brut pour simuler un textarea */
 .is-plain-text :deep(.ProseMirror p) {
   margin-bottom: 0;
+  font-size: inherit;
+  line-height: inherit;
 }
 </style>

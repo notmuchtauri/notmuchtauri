@@ -52,12 +52,15 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label class="block text-xs text-gray-500 mb-1 dark:text-zinc-400">Début</label>
-              <input v-model="form.startDate" type="datetime-local" class="form-input text-sm py-1.5" />
+              <DateTimeField :model-value="form.startDate" label="Début" @update:model-value="moveStart" />
             </div>
             <div>
               <label class="block text-xs text-gray-500 mb-1 dark:text-zinc-400">Fin</label>
-              <input v-model="form.endDate" type="datetime-local" class="form-input text-sm py-1.5" />
+              <DateTimeField v-model="form.endDate" label="Fin" />
             </div>
+            <p v-if="endBeforeStart" role="alert" data-date-error class="sm:col-span-2 -mt-2 text-xs text-red-600 dark:text-red-400">
+              La fin doit être après le début.
+            </p>
             <div class="sm:col-span-2">
               <label class="block text-xs text-gray-500 mb-1 dark:text-zinc-400">Lieu (Location)</label>
               <input v-model="form.location" type="text" class="form-input text-sm py-1.5" placeholder="Visio, Bureau..." />
@@ -91,6 +94,7 @@
 import { ref, watch, computed, PropType, inject } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import type { MessageDto, AppConfig } from '../types'
+import DateTimeField from './DateTimeField.vue'
 
 const props = defineProps({
   isOpen: Boolean,
@@ -156,6 +160,21 @@ watch(() => props.isOpen, (newVal) => {
 
 const close = () => emit('close')
 
+/** `YYYY-MM-DDTHH:mm` en heure locale. */
+const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+
+// Quand l'utilisateur déplace le début, la fin suit : la durée est conservée.
+const moveStart = (start: string) => {
+  const previous = form.value.startDate
+  form.value.startDate = start
+  const shift = new Date(start).getTime() - new Date(previous).getTime()
+  const end = new Date(form.value.endDate).getTime()
+  if (Number.isFinite(shift) && Number.isFinite(end) && shift) form.value.endDate = toLocalInput(new Date(end + shift))
+}
+
+const endBeforeStart = computed(() =>
+  !!form.value.startDate && !!form.value.endDate && new Date(form.value.endDate) <= new Date(form.value.startDate))
+
 // Extraction des destinataires du mail original (To + Cc)
 const getAllRecipients = (): string[] => {
   if (!props.message) return []
@@ -168,37 +187,21 @@ const participantsCount = computed(() => getAllRecipients().length)
 const canSubmit = computed(() => {
   if (form.value.recipientMode === 'config' && !config()?.calendaremail) return false
   if (!form.value.summary || !form.value.startDate || !form.value.endDate) return false
+  if (endBeforeStart.value) return false
   return true
 })
 
-// Génère la chaîne formatée au standard iCalendar (RFC 5545)
-const generateIcsString = () => {
-  // Convertir le format de date (YYYY-MM-DDTHH:mm -> YYYYMMDDTHHMMSSZ) en UTC
-  const formatIcsDate = (dateString: string) => {
-    const d = new Date(dateString)
-    return d.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z'
-  }
-
-  // Échapper les sauts de ligne pour iCalendar
-  const safeDesc = form.value.description.replace(/\n/g, '\\n')
-
-  return `BEGIN:VCALENDAR
-VERSION:2.0
-PRODID:-//NotmuchTauri//MUA//FR
-CALSCALE:GREGORIAN
-METHOD:REQUEST
-BEGIN:VEVENT
-DTSTAMP:${formatIcsDate(new Date().toISOString())}
-DTSTART:${formatIcsDate(form.value.startDate)}
-DTEND:${formatIcsDate(form.value.endDate)}
-SUMMARY:${form.value.summary}
-LOCATION:${form.value.location}
-DESCRIPTION:${safeDesc}
-UID:${crypto.randomUUID()}@notmuchtauri
-STATUS:CONFIRMED
-END:VEVENT
-END:VCALENDAR`
-}
+/**
+ * Événement envoyé au backend, qui écrit le .ics (RFC 5545 : échappement,
+ * CRLF, lignes repliées, organisateur). Dates en UTC ISO-8601.
+ */
+const eventPayload = () => ({
+  summary: form.value.summary,
+  location: form.value.location || null,
+  description: form.value.description,
+  start: new Date(form.value.startDate).toISOString(),
+  end: new Date(form.value.endDate).toISOString(),
+})
 
 const submitIcs = async () => {
   isSending.value = true
@@ -213,14 +216,13 @@ const submitIcs = async () => {
     recipients = getAllRecipients()
   }
 
-  const icsContent = generateIcsString()
 
   try {
     await invoke('send_ics_email', {
       toAddresses: recipients,
       subject: `Invitation : ${form.value.summary}`,
       body: "Veuillez trouver ci-joint l'invitation à l'événement.\n\n" + form.value.description,
-      icsContent: icsContent, 
+      event: eventPayload(), 
       sentfolder: config()?.default_sent_folder || "Sent"
     })
 

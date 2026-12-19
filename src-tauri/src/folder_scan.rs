@@ -11,6 +11,27 @@ pub struct FolderNode {
     pub children: Vec<FolderNode>,
 }
 
+/// Nom affiché d'une racine scannée : le chemin relatif à la racine notmuch
+/// (« Gmail », « Gmail/Archive »), ou le dernier segment quand le dossier est
+/// ailleurs (un chemin absolu aplati ne serait pas lisible comme un nom).
+/// La racine notmuch elle-même garde son nom de dossier.
+pub fn root_name(root_path: &str, notmuch_root: &str) -> String {
+    let last_segment = |p: &str| {
+        p.trim_end_matches('/')
+            .rsplit('/')
+            .find(|s| !s.is_empty())
+            .unwrap_or(p)
+            .to_string()
+    };
+    let prefix = notmuch_root.trim_end_matches('/');
+    let relative = if prefix.is_empty() { None } else { root_path.strip_prefix(prefix) };
+    let relative = relative.map(|rel| rel.trim_matches('/')).filter(|rel| !rel.is_empty());
+    match relative {
+        Some(rel) => rel.to_string(),
+        None => last_segment(root_path),
+    }
+}
+
 pub struct FolderScanner;
 
 impl FolderScanner {
@@ -68,6 +89,24 @@ impl FolderScanner {
 mod tests {
     use super::*;
     use crate::test_support::{isolated_home, IsolatedHome};
+
+    #[test]
+    fn root_names_are_relative_or_last_segment() {
+        // Sous la racine : chemin relatif, hiérarchie conservée.
+        assert_eq!(root_name("/mail/Gmail", "/mail"), "Gmail");
+        assert_eq!(root_name("/mail/Gmail/Archive", "/mail"), "Gmail/Archive");
+        assert_eq!(root_name("/mail/Gmail", "/mail/"), "Gmail");
+        // Racine notmuch elle-même : nom du dossier, pas une chaîne vide.
+        assert_eq!(root_name("/mail", "/mail"), "mail");
+        assert_eq!(root_name("/mail/", "/mail"), "mail");
+        // Hors de la racine : dernier segment lisible, pas le chemin aplati.
+        assert_eq!(root_name("/data/other", "/mail"), "other");
+        // Préfixe accidentel (« /mail » dans « /home/mail ») : seul un vrai
+        // préfixe est retiré, jamais une occurrence au milieu du chemin.
+        assert_eq!(root_name("/home/mail/Gmail", "/mail"), "Gmail");
+        // Racine notmuch non renseignée : dernier segment.
+        assert_eq!(root_name("/home/mail/Gmail", ""), "Gmail");
+    }
 
     /// Fresh directory, under the environment lock: another test may point
     /// TMPDIR at its own folder and delete it afterwards.

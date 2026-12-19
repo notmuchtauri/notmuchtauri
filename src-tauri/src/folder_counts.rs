@@ -42,16 +42,19 @@ pub fn folder_unread_counts(folders: &[String]) -> Result<Vec<Option<u64>>, Stri
     // Écrit dans un fil à part : notmuch peut remplir sa sortie avant d'avoir tout lu.
     let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
     let output = child.wait_with_output().map_err(|e| e.to_string())?;
-    writer
-        .join()
-        .map_err(|_| "Écriture vers notmuch count interrompue".to_string())?
-        .map_err(|e| format!("Écriture vers notmuch count impossible : {e}"))?;
+    // Le statut d'abord : un notmuch qui échoue meurt souvent sans lire tout son
+    // stdin, et l'écriture prend alors un « broken pipe » qui masquerait la vraie
+    // erreur dans le fil d'écriture.
     if !output.status.success() {
         return Err(format!(
             "notmuch count a échoué : {}",
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
+    writer
+        .join()
+        .map_err(|_| "Écriture vers notmuch count interrompue".to_string())?
+        .map_err(|e| format!("Écriture vers notmuch count impossible : {e}"))?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let lines: Vec<&str> = stdout.lines().collect();

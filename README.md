@@ -41,9 +41,9 @@ To achieve this, NotmuchTauri acts as a modern GUI coordinator for the best CLI 
 - [ ] Customizable keyboard shortcuts
 - [x] Customizable text snippets (useful for greetings) or AI
 - [x] Outbox folder management (send emails when network is back up)
-- [ ] Save emails as drafts
-- [ ] IMAP IDLE support for instant push notifications
-- [ ] LDAP integration for address completion
+- [x] Save emails as drafts
+- [x] IMAP IDLE support for instant push notifications
+- [x] LDAP integration for address completion
 
 
 ---

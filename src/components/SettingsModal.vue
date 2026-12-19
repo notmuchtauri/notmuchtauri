@@ -91,6 +91,128 @@
                     <option value="light">Toujours sur fond clair</option>
                   </select>
                 </div>
+                <label class="md:col-span-2 flex items-center gap-2 text-sm text-gray-700 dark:text-zinc-300" data-setting-signature-position>
+                  <input v-model="signatureBelowQuote" type="checkbox" />
+                  Dans les réponses, placer la signature sous la citation
+                  <span class="text-xs text-gray-500 dark:text-zinc-400">(par défaut : au-dessus, juste après votre texte)</span>
+                </label>
+                <div class="md:col-span-2" data-setting-drafts-age>
+                  <label class="flex flex-wrap items-center gap-2 text-sm text-gray-700 dark:text-zinc-300">
+                    Mettre à la corbeille les brouillons non modifiés depuis
+                    <input v-model.number="localConfig.drafts_max_age_days" type="number" min="1" max="3650" placeholder="jamais"
+                      class="w-20 px-2 py-1 rounded border border-gray-300 bg-white dark:bg-zinc-800 dark:border-zinc-700" data-setting-drafts-age-input />
+                    jours
+                  </label>
+                  <p class="mt-1 text-xs text-gray-500 dark:text-zinc-400">Vide : jamais. Au démarrage puis une fois par jour ; un brouillon ouvert n'est pas touché. Ils restent récupérables depuis la corbeille.</p>
+                </div>
+                <div class="md:col-span-2">
+                  <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1" for="setting-contacts-dir">Dossier des contacts (vCard)</label>
+                  <input id="setting-contacts-dir" v-model="localConfig.contacts_dir" type="text" class="form-input" data-setting-contacts-dir
+                    placeholder="~/.local/share/notmuchtauri/contacts" />
+                  <p class="mt-1 text-xs text-gray-500 dark:text-zinc-400">Un fichier .vcf par contact. Indiquez un carnet vdirsyncer ou khard pour le synchroniser en CardDAV.</p>
+                </div>
+                <fieldset class="md:col-span-2 border border-gray-200 dark:border-zinc-700 rounded-md p-3 space-y-2" data-setting-ldap>
+                  <legend class="px-1 text-sm font-medium text-gray-700 dark:text-zinc-300">Annuaire LDAP</legend>
+                  <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-zinc-300">
+                    <input v-model="ldap.enabled" type="checkbox" data-ldap-enabled />
+                    Chercher aussi dans un annuaire LDAP (complétion et onglet Contacts)
+                  </label>
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    <label class="block text-xs text-gray-600 dark:text-zinc-400">URL
+                      <input v-model="ldap.url" type="text" class="form-input" placeholder="ldaps://annuaire.exemple.fr" data-ldap-url />
+                    </label>
+                    <label class="block text-xs text-gray-600 dark:text-zinc-400">Base de recherche (base DN)
+                      <input v-model="ldap.base_dn" type="text" class="form-input" placeholder="ou=people,dc=exemple,dc=fr" data-ldap-base />
+                    </label>
+                    <label class="block text-xs text-gray-600 dark:text-zinc-400">DN de connexion (vide : anonyme)
+                      <input v-model="ldap.bind_dn" type="text" class="form-input" autocomplete="off" data-ldap-bind-dn />
+                    </label>
+                    <label class="block text-xs text-gray-600 dark:text-zinc-400">Mot de passe
+                      <input v-model="ldap.bind_password" type="password" class="form-input disabled:opacity-50" autocomplete="new-password"
+                        :disabled="!!ldap.bind_password_command.trim()" :placeholder="ldap.bind_password_command.trim() ? 'donné par la commande' : ''" data-ldap-password />
+                    </label>
+                    <label class="block text-xs text-gray-600 dark:text-zinc-400 md:col-span-2">Ou commande qui affiche le mot de passe (comme PassCmd de mbsync)
+                      <input v-model="ldap.bind_password_command" type="text" class="form-input font-mono text-xs" autocomplete="off"
+                        placeholder="gpg2 -q --for-your-eyes-only --no-tty -d ~/mail/annuaire.gpg" data-ldap-password-command />
+                    </label>
+                  </div>
+                  <label class="block text-xs text-gray-600 dark:text-zinc-400">Filtre ({q} = texte saisi, échappé ; vide : filtre par défaut)
+                    <input v-model="ldap.filter" type="text" class="form-input font-mono text-xs" :placeholder="LDAP_DEFAULT_FILTER" data-ldap-filter />
+                  </label>
+                  <label v-if="ldap.url.trim().toLowerCase().startsWith('ldap://')" class="flex items-center gap-2 text-xs text-gray-600 dark:text-zinc-400">
+                    <input v-model="ldap.starttls" type="checkbox" data-ldap-starttls />
+                    Chiffrer avec StartTLS (à ne décocher que pour un annuaire local de test)
+                  </label>
+                  <div class="flex items-center gap-2">
+                    <button type="button" class="px-2 py-1 text-xs rounded border border-gray-300 hover:bg-gray-100 dark:border-zinc-700 dark:hover:bg-zinc-800 dark:text-zinc-200 disabled:opacity-50"
+                      :disabled="ldapTesting || !ldap.url.trim()" data-ldap-test @click="testLdap">
+                      {{ ldapTesting ? 'Test…' : 'Tester la connexion' }}
+                    </button>
+                    <span v-if="ldapResult" class="text-xs" :class="ldapResult.ok ? 'text-green-700 dark:text-green-400' : 'text-red-600 dark:text-red-400'" data-ldap-result>{{ ldapResult.text }}</span>
+                  </div>
+                  <p class="text-xs text-gray-500 dark:text-zinc-400">Le mot de passe est enregistré dans config.json (lisible par vous seul), sauf avec une commande : il est alors demandé à la commande et gardé en mémoire pendant la session.</p>
+                </fieldset>
+                <fieldset class="md:col-span-2 border border-gray-200 dark:border-zinc-700 rounded-md p-3 space-y-2" data-setting-carddav>
+                  <legend class="px-1 text-sm font-medium text-gray-700 dark:text-zinc-300">Synchronisation CardDAV</legend>
+                  <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-zinc-300">
+                    <input v-model="carddav.enabled" type="checkbox" data-carddav-enabled />
+                    Synchroniser les contacts avec un serveur CardDAV (Nextcloud, SOGo, Fastmail, Radicale…)
+                  </label>
+                  <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                    <label class="block text-xs text-gray-600 dark:text-zinc-400 md:col-span-3">Adresse du serveur
+                      <input v-model="carddav.url" type="text" class="form-input" placeholder="https://cloud.exemple.fr" data-carddav-url />
+                    </label>
+                    <label class="block text-xs text-gray-600 dark:text-zinc-400">Identifiant
+                      <input v-model="carddav.username" type="text" class="form-input" autocomplete="off" data-carddav-user />
+                    </label>
+                    <label class="block text-xs text-gray-600 dark:text-zinc-400">Mot de passe (d'application de préférence)
+                      <input v-model="carddav.password" type="password" class="form-input disabled:opacity-50" autocomplete="new-password"
+                        :disabled="!!carddav.password_command.trim()" :placeholder="carddav.password_command.trim() ? 'donné par la commande' : ''" data-carddav-password />
+                    </label>
+                    <div class="flex items-end">
+                      <button type="button" class="px-2 py-1.5 text-xs rounded border border-gray-300 hover:bg-gray-100 dark:border-zinc-700 dark:hover:bg-zinc-800 dark:text-zinc-200 disabled:opacity-50"
+                        :disabled="carddavDiscovering || !carddav.url.trim()" data-carddav-discover @click="discoverCardDav">
+                        {{ carddavDiscovering ? 'Recherche…' : 'Découvrir les carnets' }}
+                      </button>
+                    </div>
+                    <label class="block text-xs text-gray-600 dark:text-zinc-400 md:col-span-3">Ou commande qui affiche le mot de passe (comme PassCmd de mbsync)
+                      <input v-model="carddav.password_command" type="text" class="form-input font-mono text-xs" autocomplete="off"
+                        placeholder="gpg2 -q --for-your-eyes-only --no-tty -d ~/mail/zimbra.gpg" data-carddav-password-command />
+                    </label>
+                  </div>
+                  <label v-if="carddavBooks.length || carddav.addressbook_url" class="block text-xs text-gray-600 dark:text-zinc-400">Carnet synchronisé
+                    <select v-model="carddav.addressbook_url" class="form-input" data-carddav-book>
+                      <option v-if="carddav.addressbook_url && !carddavBooks.some(b => b.url === carddav.addressbook_url)" :value="carddav.addressbook_url">{{ carddav.addressbook_url }}</option>
+                      <option v-for="b in carddavBooks" :key="b.url" :value="b.url">{{ b.name }} ({{ b.url }})</option>
+                    </select>
+                  </label>
+                  <p v-if="carddav.enabled && !carddav.addressbook_url" class="text-xs text-amber-700 dark:text-amber-400">Cliquez sur « Découvrir les carnets » pour choisir le carnet à synchroniser.</p>
+                  <p v-if="carddavMessage" class="text-xs" :class="carddavMessage.ok ? 'text-green-700 dark:text-green-400' : 'text-red-600 dark:text-red-400'" data-carddav-message>{{ carddavMessage.text }}</p>
+                  <p class="text-xs text-gray-500 dark:text-zinc-400">
+                    Synchronisation au démarrage puis toutes les 15 minutes, dans les deux sens. Une fiche modifiée des deux côtés garde la version du serveur ;
+                    la vôtre est copiée dans le sous-dossier « conflicts » du dossier des contacts. HTTPS obligatoire. Le mot de passe est enregistré dans config.json (lisible par vous seul), sauf avec une commande : il est alors demandé à la commande et gardé en mémoire pendant la session.
+                  </p>
+                </fieldset>
+                <div class="md:col-span-2" data-setting-remote-images>
+                  <label class="block text-sm font-medium text-gray-700 dark:text-zinc-300 mb-1" for="setting-remote-images">Images distantes des mails</label>
+                  <select id="setting-remote-images" v-model="remoteImages" class="form-input">
+                    <option value="block">Bloquées : affichées sur demande ou pour les expéditeurs de confiance</option>
+                    <option value="allow">Toujours chargées</option>
+                  </select>
+                  <p class="mt-1 text-xs text-gray-600 dark:text-zinc-400">Les charger prévient l'expéditeur que le message a été ouvert (pixels de suivi) et lui donne votre adresse IP.</p>
+                  <div v-if="trustedSenders.length" class="mt-2" data-trusted-senders>
+                    <p class="text-xs font-medium text-gray-700 dark:text-zinc-300 mb-1">Expéditeurs de confiance</p>
+                    <ul class="flex flex-wrap gap-1.5">
+                      <li v-for="sender in trustedSenders" :key="sender"
+                        class="flex items-center gap-1 pl-2 pr-1 py-0.5 text-xs rounded-full bg-gray-100 text-gray-700 dark:bg-zinc-800 dark:text-zinc-300">
+                        {{ sender }}
+                        <button type="button" class="px-1 rounded-full hover:bg-gray-300 dark:hover:bg-zinc-600"
+                          :aria-label="`Ne plus charger les images de ${sender}`"
+                          @click="trustedSenders = trustedSenders.filter(s => s !== sender)">×</button>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
               </div>
             </section>
 
@@ -209,6 +331,16 @@
                       <label class="block text-xs text-gray-500 dark:text-zinc-400 mb-1">Dossier d'envoi (Optionnel)</label>
                       <input v-model="acc.sent_folder" type="text" placeholder="ex: Sent" class="form-input text-sm py-1.5" />
                     </div>
+                    <div>
+                      <label class="block text-xs text-gray-500 dark:text-zinc-400 mb-1">Dossier des brouillons (Optionnel)</label>
+                      <input v-model="acc.drafts_folder" type="text" :placeholder="`ex: ${draftsFolderOf({ ...acc, drafts_folder: undefined }, localConfig.default_sent_folder)}`"
+                        class="form-input text-sm py-1.5" data-account-drafts-folder />
+                    </div>
+                    <div class="sm:col-span-2">
+                      <label class="block text-xs text-gray-500 dark:text-zinc-400 mb-1">Signature (Optionnel)</label>
+                      <textarea v-model="acc.signature" rows="3" placeholder="Prénom Nom&#10;Fonction — Organisation&#10;+33 1 23 45 67 89"
+                        class="form-input text-sm py-1.5 font-mono" data-account-signature></textarea>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -246,10 +378,11 @@
 <script setup lang="ts">
 import { ref, PropType } from 'vue';
 import { invoke } from '@tauri-apps/api/core'; // Ou '@tauri-apps/api/tauri' selon la v1 ou v2
-import type { AppConfig, HtmlDarkPref } from '../types';
+import type { AppConfig, CardDavAddressBook, CardDavConfig, HtmlDarkPref, LdapConfig, RemoteImagesPref } from '../types';
 import TagRulesEditor from './TagRulesEditor.vue';
 import { density } from '../composables/useUiPrefs';
 import { isBlank, toDraft, toRule, type RuleDraft } from '../utils/tagRules';
+import { draftsFolderOf } from '../utils/drafts';
 
 
 const props = defineProps({
@@ -268,6 +401,76 @@ const isSaving = ref(false);
 const ruleDrafts = ref<RuleDraft[]>([]);
 const notificationsEnabled = ref(true);
 const htmlDarkMode = ref<HtmlDarkPref>('auto');
+const remoteImages = ref<RemoteImagesPref>('block');
+const signatureBelowQuote = ref(false);
+
+// --- Annuaire LDAP ---
+const LDAP_DEFAULT_FILTER = '(&(mail=*)(|(cn=*{q}*)(displayName=*{q}*)(givenName={q}*)(sn={q}*)(mail={q}*)))';
+interface LdapForm { enabled: boolean; url: string; base_dn: string; bind_dn: string; bind_password: string; bind_password_command: string; filter: string; starttls: boolean }
+const ldap = ref<LdapForm>({ enabled: false, url: '', base_dn: '', bind_dn: '', bind_password: '', bind_password_command: '', filter: '', starttls: true });
+const ldapTesting = ref(false);
+const ldapResult = ref<{ ok: boolean; text: string } | null>(null);
+function ldapPayload(): LdapConfig | undefined {
+  const f = ldap.value;
+  if (!f.url.trim() && !f.base_dn.trim()) return undefined;
+  return {
+    enabled: f.enabled || undefined,
+    url: f.url.trim(),
+    base_dn: f.base_dn.trim(),
+    bind_dn: f.bind_dn.trim() || undefined,
+    // Avec une commande, aucun mot de passe n'est enregistré.
+    bind_password: f.bind_dn.trim() && f.bind_password && !f.bind_password_command.trim() ? f.bind_password : undefined,
+    bind_password_command: f.bind_dn.trim() && f.bind_password_command.trim() ? f.bind_password_command.trim() : undefined,
+    filter: f.filter.trim() || undefined,
+    starttls: f.starttls ? undefined : false,
+  };
+}
+// --- Synchronisation CardDAV ---
+const carddav = ref({ enabled: false, url: '', username: '', password: '', password_command: '', addressbook_url: '' });
+const carddavBooks = ref<CardDavAddressBook[]>([]);
+const carddavDiscovering = ref(false);
+const carddavMessage = ref<{ ok: boolean; text: string } | null>(null);
+function carddavPayload(): CardDavConfig | undefined {
+  const f = carddav.value;
+  if (!f.url.trim()) return undefined;
+  return {
+    enabled: f.enabled || undefined,
+    url: f.url.trim(),
+    username: f.username.trim(),
+    // Avec une commande, aucun mot de passe n'est enregistré.
+    password: f.password_command.trim() ? undefined : f.password || undefined,
+    password_command: f.password_command.trim() || undefined,
+    addressbook_url: f.addressbook_url || undefined,
+  };
+}
+async function discoverCardDav() {
+  carddavDiscovering.value = true;
+  carddavMessage.value = null;
+  try {
+    const books = await invoke<CardDavAddressBook[]>('carddav_discover', { config: carddavPayload() });
+    carddavBooks.value = books;
+    if (!books.some(b => b.url === carddav.value.addressbook_url)) carddav.value.addressbook_url = books[0]?.url ?? '';
+    carddavMessage.value = { ok: true, text: books.length > 1 ? `${books.length} carnets trouvés.` : '1 carnet trouvé.' };
+  } catch (e) {
+    carddavMessage.value = { ok: false, text: String(e) };
+  } finally {
+    carddavDiscovering.value = false;
+  }
+}
+
+async function testLdap() {
+  ldapTesting.value = true;
+  ldapResult.value = null;
+  try {
+    const text = await invoke<string>('ldap_test', { config: { ...ldapPayload(), enabled: true } });
+    ldapResult.value = { ok: true, text };
+  } catch (e) {
+    ldapResult.value = { ok: false, text: String(e) };
+  } finally {
+    ldapTesting.value = false;
+  }
+}
+const trustedSenders = ref<string[]>([]);
 
 const localConfig = ref<AppConfig>({
   root_mail_dir:'',
@@ -300,6 +503,22 @@ const openModal = () => {
   ruleDrafts.value = (localConfig.value.rules ?? []).map(toDraft);
   notificationsEnabled.value = localConfig.value.notifications !== false;
   htmlDarkMode.value = localConfig.value.html_dark_mode ?? 'auto';
+  remoteImages.value = localConfig.value.remote_images ?? 'block';
+  signatureBelowQuote.value = localConfig.value.signature_below_quote === true;
+  const l = localConfig.value.ldap;
+  ldap.value = {
+    enabled: l?.enabled === true, url: l?.url ?? '', base_dn: l?.base_dn ?? '', bind_dn: l?.bind_dn ?? '',
+    bind_password: l?.bind_password ?? '', bind_password_command: l?.bind_password_command ?? '', filter: l?.filter ?? '', starttls: l?.starttls !== false,
+  };
+  ldapResult.value = null;
+  const c = localConfig.value.carddav;
+  carddav.value = {
+    enabled: c?.enabled === true, url: c?.url ?? '', username: c?.username ?? '',
+    password: c?.password ?? '', password_command: c?.password_command ?? '', addressbook_url: c?.addressbook_url ?? '',
+  };
+  carddavBooks.value = [];
+  carddavMessage.value = null;
+  trustedSenders.value = [...(localConfig.value.trusted_image_senders ?? [])];
   if (!localConfig.value.llm) {
     localConfig.value.llm = { api_url: "", api_key: "", model: "" };
   }
@@ -369,7 +588,9 @@ const saveConfig = async () => {
       accounts: localConfig.value.accounts?.map(acc => ({
         ...acc,
         id: acc.id.trim(),
-        sent_folder: acc.sent_folder || undefined
+        sent_folder: acc.sent_folder || undefined,
+        drafts_folder: acc.drafts_folder?.trim() || undefined,
+        signature: acc.signature?.replace(/\s+$/, '') || undefined
       })) || [],
       
       shortcuts: localConfig.value.shortcuts?.map(short => ({
@@ -380,6 +601,14 @@ const saveConfig = async () => {
       rules: ruleDrafts.value.filter(d => !isBlank(d)).map(toRule),
       notifications: notificationsEnabled.value,
       html_dark_mode: htmlDarkMode.value === 'auto' ? undefined : htmlDarkMode.value,
+      remote_images: remoteImages.value === 'block' ? undefined : remoteImages.value,
+      signature_below_quote: signatureBelowQuote.value || undefined,
+      contacts_dir: localConfig.value.contacts_dir?.trim() || undefined,
+      drafts_max_age_days: Number.isInteger(localConfig.value.drafts_max_age_days) && localConfig.value.drafts_max_age_days! >= 1
+        ? localConfig.value.drafts_max_age_days : undefined,
+      ldap: ldapPayload(),
+      carddav: carddavPayload(),
+      trusted_image_senders: trustedSenders.value,
       translate_language: localConfig.value.translate_language?.trim() || undefined,
     };
 

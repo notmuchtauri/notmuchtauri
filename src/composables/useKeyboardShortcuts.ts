@@ -7,7 +7,7 @@ import { onMounted, onUnmounted } from 'vue'
 export type ShortcutAction =
   | 'next' | 'previous' | 'open' | 'toggleSelection' | 'selectAll'
   | 'delete' | 'spam' | 'toggleRead' | 'toggleMute' | 'compose'
-  | 'reply' | 'replyAll' | 'forward'
+  | 'reply' | 'replyAll' | 'forward' | 'forwardAttachment'
   | 'focusSearch' | 'closeTab' | 'nextTab' | 'previousTab'
   | 'escape' | 'help' | 'zoomIn' | 'zoomOut' | 'zoomReset'
 
@@ -40,6 +40,7 @@ export const SHORTCUTS: Shortcut[] = [
   { action: 'reply', keys: ['r'], description: 'Répondre (fil ouvert)', group: 'Messages', match: key('r') },
   { action: 'replyAll', keys: ['a'], description: 'Répondre à tous (fil ouvert)', group: 'Messages', match: key('a') },
   { action: 'forward', keys: ['f'], description: 'Transférer (fil ouvert)', group: 'Messages', match: key('f') },
+  { action: 'forwardAttachment', keys: ['Maj+F'], description: 'Transférer en pièce jointe (fil ouvert)', group: 'Messages', match: key('F') },
   { action: 'focusSearch', keys: ['/'], description: 'Aller à la recherche', group: 'Navigation', match: key('/') },
   { action: 'closeTab', keys: ['Ctrl+W'], description: "Fermer l'onglet", group: 'Navigation', match: (e) => mod(e) && e.key.toLowerCase() === 'w', inInputs: true },
   { action: 'nextTab', keys: ['Ctrl+Tab'], description: 'Onglet suivant', group: 'Navigation', match: (e) => mod(e) && !e.shiftKey && e.key === 'Tab', inInputs: true },

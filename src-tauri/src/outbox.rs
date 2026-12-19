@@ -56,7 +56,7 @@ pub struct FlushReport {
     pub stopped: u32,
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
@@ -65,7 +65,7 @@ pub fn outbox_dir() -> Result<PathBuf, String> {
     Ok(base.join("notmuchtauri").join("outbox"))
 }
 
-fn private_dir(dir: &Path) -> Result<(), String> {
+pub(crate) fn private_dir(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("Impossible de créer {} : {e}", dir.display()))?;
     #[cfg(unix)]
     {
@@ -76,7 +76,7 @@ fn private_dir(dir: &Path) -> Result<(), String> {
 }
 
 /// Written to a temporary file (0600) then renamed, so a crash never leaves half a file.
-fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let tmp = path.with_extension("tmp");
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);

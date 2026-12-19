@@ -46,7 +46,7 @@ L'écosystème `notmuch`/`msmtp`/`mbsync` offre une puissance, une vitesse et un
 - Réutilisation de pièces jointes existantes lors de la composition.
 
 ### 4.3 Composition & Envoi
-- Éditeur HTML riche : TipTap v3 (Quill présent en legacy, voir T-08).
+- Éditeur HTML riche : TipTap v3.
 - Multi-comptes : sélection du profil d'envoi.
 - Champs CC, BCC.
 - Pièces jointes : fichiers locaux et pièces jointes de messages existants.
@@ -128,10 +128,8 @@ L'écosystème `notmuch`/`msmtp`/`mbsync` offre une puissance, une vitesse et un
 
 | ID | Description | Impact |
 |----|-------------|--------|
-| T-05 | Parsing `.mbsyncrc` dupliqué (`idle.rs` / `config.rs`) | Maintenabilité |
 | T-06 | Email par défaut `barais@irisa.fr` hardcodé dans `config.rs` | Utilisabilité pour tout autre utilisateur |
 | T-07 | `notmuch_ext.rs` prototype non exposé et obsolète | Confusion, code mort |
-| T-08 | TipTap et Quill coexistent dans les dépendances | Bundle inutilement lourd |
 
 ### Priorité basse
 

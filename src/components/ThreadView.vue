@@ -22,8 +22,7 @@
         </button>
       </div>
       <p v-if="threadIndex === 0 && muteError" class="text-xs text-red-600 dark:text-red-400">{{ muteError }}</p>
-                          <!-- INSÉRER ICI VOTRE COMPOSANT AI Copilot -->
-        <AiCopilot v-if="config()?.llm && config().llm?.api_key && 
+        <AiCopilot v-if="config()?.llm && config().llm?.api_key &&
         config().llm?.api_url && config().llm?.model"  
         layout="horizontal"
         message="Comment puis-je vous aider à comprendre ce thread ?"

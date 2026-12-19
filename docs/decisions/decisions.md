@@ -134,15 +134,14 @@
 
 ## ADR-009 : TipTap comme éditeur HTML principal
 
-**Statut** : Adopté (Quill à supprimer)
+**Statut** : Adopté (migration terminée, Quill retiré)
 
 **Contexte** : La composition HTML nécessite un éditeur riche bien intégré Vue 3.
 
-**Décision** : Utiliser **TipTap v3** (ProseMirror) comme éditeur principal. `@vueup/vue-quill` est présent comme artefact legacy.
+**Décision** : Utiliser **TipTap v3** (ProseMirror) comme éditeur principal. La migration depuis `@vueup/vue-quill` est terminée : Quill n'est plus dans les dépendances.
 
 **Conséquences** :
 - ✅ Éditeur moderne, extensible, natif Vue 3
-- ❌ Quill toujours dans les dépendances → bundle inutilement lourd → voir T-08
 
 ---
 

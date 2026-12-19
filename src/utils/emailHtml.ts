@@ -1,14 +1,37 @@
 import DOMPurify from 'dompurify'
 
+export interface SanitizeOptions {
+  /** Charger les images et fonds distants (http, https, //…). Faux par défaut. */
+  allowRemote?: boolean
+}
+
+export interface SanitizedEmail {
+  html: string
+  /** Nombre de ressources distantes retirées (0 si allowRemote). */
+  blockedRemote: number
+}
+
+/**
+ * Prépare le HTML d'un message pour l'affichage (voir sanitizeEmail) et ne
+ * renvoie que le HTML. Les ressources distantes sont bloquées par défaut.
+ */
+export function sanitizeEmailHtml(html: string, options: SanitizeOptions = {}): string {
+  return sanitizeEmail(html, options).html
+}
+
 /**
  * Prépare le HTML d'un message pour l'affichage :
  * - garde les <style> du <head> (sinon perdus en ne gardant que le <body>) ;
  * - nettoie avec DOMPurify (pas de script, formulaire, cadre ni feuille distante) ;
  * - filtre le CSS du message (feuilles et attributs style) : rien qui sorte de son cadre ;
+ * - retire les images et fonds distants, sauf allowRemote (pixels de suivi) ;
+ *   les images jointes (data:, cid:, blob:) restent ;
  * - force l'ouverture des liens hors de l'application.
  */
-export function sanitizeEmailHtml(html: string): string {
-  if (!html) return ''
+export function sanitizeEmail(html: string, options: SanitizeOptions = {}): SanitizedEmail {
+  if (!html) return { html: '', blockedRemote: 0 }
+  const allowRemote = !!options.allowRemote
+  let blocked = 0
   const doc = new DOMParser().parseFromString(html, 'text/html')
   const headStyles = [...doc.head.querySelectorAll('style')].map(s => s.outerHTML).join('')
   const clean = DOMPurify.sanitize(headStyles + doc.body.innerHTML, {
@@ -19,18 +42,50 @@ export function sanitizeEmailHtml(html: string): string {
       'textarea', 'select', 'base', 'meta', 'link'],
   })
   const out = new DOMParser().parseFromString(`<body>${clean}</body>`, 'text/html')
+  const onRemote = () => { blocked++ }
   for (const style of out.querySelectorAll('style')) {
-    style.textContent = sanitizeMailCss(style.textContent || '')
+    style.textContent = sanitizeMailCss(style.textContent || '', { allowRemote, onRemote })
   }
   for (const el of out.querySelectorAll<HTMLElement>('[style]')) {
-    sanitizeDeclarations(el.style)
+    sanitizeDeclarations(el.style, { allowRemote, onRemote })
     if (!el.style.length) el.removeAttribute('style')
+  }
+  for (const el of out.body.querySelectorAll('*')) {
+    for (const attr of REMOTE_ATTRS) {
+      const value = el.getAttribute(attr)
+      if (value === null || !loadsRemote(attr, value)) continue
+      if ((attr === 'href' || attr === 'xlink:href') && LINK_TAGS.has(el.localName)) continue
+      if (allowRemote) continue
+      el.removeAttribute(attr)
+      blocked++
+    }
+  }
+  if (allowRemote) {
+    // Les images chargées ne disent pas d'où vient la demande.
+    for (const el of out.body.querySelectorAll('img, video, audio, source')) {
+      el.setAttribute('referrerpolicy', 'no-referrer')
+    }
   }
   for (const a of out.querySelectorAll('a[href]')) {
     a.setAttribute('target', '_blank')
     a.setAttribute('rel', 'noopener noreferrer')
   }
-  return out.body.innerHTML
+  return { html: out.body.innerHTML, blockedRemote: blocked }
+}
+
+/** Attributs qui font charger une ressource à l'affichage (pas les liens <a href>). */
+const REMOTE_ATTRS = ['src', 'srcset', 'background', 'poster', 'href', 'xlink:href']
+/** Éléments dont le href est un lien à suivre, pas une ressource chargée. */
+const LINK_TAGS = new Set(['a', 'area'])
+/** Sources locales : image jointe (data:, cid:, blob:) ou ancre interne. */
+const LOCAL_SOURCE = /^\s*(data:|cid:|blob:|#|$)/i
+
+/** Vrai si l'attribut d'un élément affiché va chercher une ressource hors du message. */
+function loadsRemote(attr: string, value: string): boolean {
+  if (attr === 'srcset') {
+    return value.split(',').some(c => !LOCAL_SOURCE.test(c.trim().split(/\s+/)[0] ?? ''))
+  }
+  return !LOCAL_SOURCE.test(value)
 }
 
 /**
@@ -48,19 +103,29 @@ export function sanitizeQuotedHtml(html: string): string {
 /** z-index au-delà duquel une valeur est ramenée : l'empilement reste interne au message. */
 const MAX_Z_INDEX = 10
 /** Ressources distantes dans le CSS : suivi de lecture et chargements imprévus. */
-const REMOTE_URL = /url\(\s*(['"]?)\s*(?!data:|cid:)[^)]*\)/i
+const REMOTE_URL = /url\((?![\s'"]*(?:data:|cid:|blob:))[^)]*\)|image-set\((?![\s'"]*(?:data:|cid:|blob:))\s*['"]/i
 /** Sélecteurs qui visent le cadre du message ou le document hôte. */
 const HOST_SELECTOR = /:host|::slotted|::part|:root/i
 
+export interface CssOptions {
+  /** Garder les url() distantes (images de fond). Faux par défaut. */
+  allowRemote?: boolean
+  /** Appelé pour chaque déclaration retirée parce qu'elle charge une ressource distante. */
+  onRemote?: () => void
+}
+
 /** Nettoie une déclaration CSS (attribut style ou règle) en place. */
-export function sanitizeDeclarations(style: CSSStyleDeclaration) {
+export function sanitizeDeclarations(style: CSSStyleDeclaration, options: CssOptions = {}) {
   for (const prop of [...style].reverse()) {
     const value = style.getPropertyValue(prop)
     const name = prop.toLowerCase()
     if (name === 'position' && /fixed|sticky/i.test(value)) style.removeProperty(prop)
     else if (name === 'z-index' && Number(value) > MAX_Z_INDEX) style.setProperty(prop, String(MAX_Z_INDEX))
     else if (name.startsWith('animation') || name === 'behavior' || name === '-moz-binding') style.removeProperty(prop)
-    else if (REMOTE_URL.test(value)) style.removeProperty(prop)
+    else if (REMOTE_URL.test(value) && !options.allowRemote) {
+      style.removeProperty(prop)
+      options.onRemote?.()
+    }
   }
 }
 
@@ -70,7 +135,7 @@ export function sanitizeDeclarations(style: CSSStyleDeclaration) {
  * puis nettoie chaque déclaration (voir sanitizeDeclarations). Les @media et
  * @supports sont gardés et filtrés à l'intérieur.
  */
-export function sanitizeMailCss(css: string): string {
+export function sanitizeMailCss(css: string, options: CssOptions = {}): string {
   if (!css.trim()) return ''
   const sheet = new CSSStyleSheet()
   try {
@@ -83,7 +148,7 @@ export function sanitizeMailCss(css: string): string {
       const rule = list[i]
       if (rule instanceof CSSStyleRule) {
         if (HOST_SELECTOR.test(rule.selectorText)) remove(i)
-        else sanitizeDeclarations(rule.style)
+        else sanitizeDeclarations(rule.style, options)
       } else if (rule instanceof CSSMediaRule || rule instanceof CSSSupportsRule) {
         clean(rule.cssRules, (j) => rule.deleteRule(j))
       } else {
