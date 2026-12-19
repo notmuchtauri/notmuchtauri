@@ -10,6 +10,7 @@ import NaturalSearch from "./components/NaturalSearch.vue";
 import OutboxView from "./components/OutboxView.vue";
 import ContactsView from "./components/ContactsView.vue";
 import DraftsCleanup from "./components/DraftsCleanup.vue";
+import TrashEmpty from "./components/TrashEmpty.vue";
 import { useKeyboardShortcuts } from "./composables/useKeyboardShortcuts";
 import { useHoverPreview } from "./composables/useHoverPreview";
 import { density, savedPane1, savedPane2, PANE_DEFAULTS, stepMailZoom, resetMailZoom } from "./composables/useUiPrefs";
@@ -265,6 +266,24 @@ async function autoCleanDrafts() {
   }
 }
 let unlistenDrafts: UnlistenFn | null = null;
+let unlistenTrash: UnlistenFn | null = null;
+
+// --- Corbeille (messages étiquetés deleted) ---
+const TRASH_QUERY = 'tag:deleted';
+const trashCount = ref(0);
+async function refreshTrashCount() {
+  try { trashCount.value = await invoke<number>('trash_count'); } catch { /* indicateur seulement */ }
+}
+function showTrash() {
+  selectedListTag.value = null;
+  currentPath.value = null;
+  searchQuery.value = TRASH_QUERY;
+  searchResetPage();
+}
+function onTrashEmptied() {
+  refreshTrashCount();
+  search();
+}
 async function refreshDraftCount() {
   try { draftCount.value = await invoke<number>('draft_count'); } catch { /* indicateur seulement */ }
 }
@@ -378,6 +397,8 @@ onMounted(async () => {
   refreshOutboxCount();
   unlistenOutbox = await listen("outbox-changed", refreshOutboxCount);
   refreshDraftCount();
+  refreshTrashCount();
+  unlistenTrash = await listen("trash-changed", refreshTrashCount);
   autoCleanDrafts();
   draftsCleanupTimer = setInterval(autoCleanDrafts, 24 * 3600 * 1000);
   unlistenDrafts = await listen("drafts-changed", () => {
@@ -612,6 +633,7 @@ onUnmounted(() => {
   unlistenOpenThread?.();
   unlistenOutbox?.();
   unlistenDrafts?.();
+  unlistenTrash?.();
   if (unlistenMailSync) {
     unlistenMailSync();
   }  
@@ -680,6 +702,7 @@ const deleteThread = async ()=> {
       action: 'add'
     })
     search();
+    refreshTrashCount();
     selectedIds.value.clear()
 
 }
@@ -916,6 +939,12 @@ async function scrollToSelectedMessage() {
             title="Brouillons enregistrés (dossier Drafts des comptes)" @click="showDrafts">
             📝 Brouillons<span v-if="draftCount" class="ml-auto font-medium">{{ draftCount }}</span>
           </button>
+          <button type="button" data-trash-entry
+            class="mx-3 mt-1 w-[calc(100%-1.5rem)] flex items-center gap-2 px-2 py-1.5 text-xs rounded-md hover:bg-gray-100 dark:hover:bg-zinc-800"
+            :class="searchQuery === TRASH_QUERY ? 'bg-blue-50 text-blue-700 dark:bg-zinc-800 dark:text-blue-300' : 'text-gray-700 dark:text-zinc-300'"
+            title="Messages supprimés (étiquette deleted)" @click="showTrash">
+            🗑️ Corbeille<span v-if="trashCount" class="ml-auto font-medium">{{ trashCount }}</span>
+          </button>
           <button type="button" data-contacts-entry
             class="mx-3 mt-1 w-[calc(100%-1.5rem)] flex items-center gap-2 px-2 py-1.5 text-xs rounded-md hover:bg-gray-100 dark:hover:bg-zinc-800"
             :class="openTabs.find(t => t.id === activeTabId)?.type === 'CONTACTS' ? 'bg-blue-50 text-blue-700 dark:bg-zinc-800 dark:text-blue-300' : 'text-gray-700 dark:text-zinc-300'"
@@ -1055,6 +1084,7 @@ async function scrollToSelectedMessage() {
       </div>
       <DraftsCleanup v-if="searchQuery === DRAFTS_QUERY" :open-draft-ids="openDraftIds"
         :default-days="config?.drafts_max_age_days" @done="onDraftsCleaned" />
+      <TrashEmpty v-else-if="searchQuery === TRASH_QUERY" @done="onTrashEmptied" />
       <div ref="messageListRef"  class="flex-1 overflow-y-auto relative">
         <div v-if="isLoading" class="p-8 text-center text-gray-500 dark:text-zinc-400">Recherche…</div>
         <div v-else-if="error" class="p-8 text-center text-red-500">{{ error }}</div>
