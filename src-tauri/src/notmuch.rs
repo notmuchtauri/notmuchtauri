@@ -562,33 +562,23 @@ impl NotMuchWrapper {
 }
 
 pub fn prepare_reply_body(original_message: &Message) -> String {
-    let from_display = &original_message.from;
-    let to_display = &original_message.to;
-    let date_display = &original_message.date;
-    let subject_display = &original_message.subject;
-
-    // We determine the best available content from the original message
-    // This assumes the Message struct already contains the "best" body (HTML or Plain)
-    let body_content = &original_message.body;
-
-    // We wrap the original content in a styled HTML block
-    // Using a simple but clean style that works across most email clients
+    // Les en-têtes du message d'origine sont du texte brut : sans échappement,
+    // un objet contenant « < » ou « & » injecterait du HTML dans la réponse.
+    // Le body, lui, est le HTML du message d'origine (bodyHtml côté frontend) :
+    // il est intégré tel quel, c'est le contenu que l'utilisateur cite.
     format!(
-        r#"
-            <blockquote >
-            <b>De: </b> {}<br> 
-            <b>À: </b> {} <br>
-            <b>Envoyé: </b>{}<br>
-            <b>Objet: </b>{}</blockquote>
-            <blockquote ">
-            {}
-            </blockquote>
-            "#,
-        from_display.trim(),
-        to_display.trim(),
-        date_display.trim(),
-        subject_display.trim(),
-        body_content.trim()
+        r#"<blockquote>
+<b>De: </b>{}<br>
+<b>À: </b>{}<br>
+<b>Envoyé: </b>{}<br>
+<b>Objet: </b>{}</blockquote>
+<blockquote>
+{}</blockquote>"#,
+        escape_html(original_message.from.trim()),
+        escape_html(original_message.to.trim()),
+        escape_html(original_message.date.trim()),
+        escape_html(original_message.subject.trim()),
+        original_message.body.trim()
     )
 }
 
@@ -1030,8 +1020,36 @@ fi"#,
             timestamp: 0,
         };
         let html = prepare_reply_body(&original);
-        for expected in ["<b>De: </b> Alice", "<b>À: </b> Bob", "<b>Objet: </b>Rapport<", "<p>Contenu</p>"] {
+        for expected in ["<b>De: </b>Alice", "<b>À: </b>Bob", "<b>Objet: </b>Rapport", "<p>Contenu</p>"] {
             assert!(html.contains(expected), "missing {expected:?} in {html}");
         }
+        // Plus de balise <blockquote "> mal formée : deux blocs, tous fermés.
+        assert!(!html.contains("blockquote \""), "{html}");
+        assert_eq!(html.matches("<blockquote>").count(), 2);
+        assert_eq!(html.matches("</blockquote>").count(), 2);
+    }
+
+    #[test]
+    fn reply_body_escapes_header_text() {
+        let original = Message {
+            id: "t1".into(),
+            subject: "Rapport <b>confidentiel</b> & suite".into(),
+            from: "Alice <alice@example.org>".into(),
+            to: "Bob <bob@example.org>".into(),
+            date: "hier".into(),
+            body: "<p>Contenu</p>".into(),
+            tags: vec![],
+            is_read: true,
+            has_attachments: false,
+            total: 1,
+            timestamp: 0,
+        };
+        let html = prepare_reply_body(&original);
+        assert!(html.contains("Rapport &lt;b&gt;confidentiel&lt;/b&gt; &amp; suite"), "{html}");
+        assert!(html.contains("Alice &lt;alice@example.org&gt;"), "{html}");
+        assert!(html.contains("Bob &lt;bob@example.org&gt;"), "{html}");
+        // Aucun en-tête brut ne passe dans le HTML de la réponse.
+        assert!(!html.contains("<alice@example.org>"), "{html}");
+        assert!(!html.contains("<b>confidentiel</b>"), "{html}");
     }
 }
