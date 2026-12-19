@@ -227,6 +227,69 @@ pub fn count() -> Result<u64, String> {
     Ok(String::from_utf8_lossy(&out).trim().parse().unwrap_or(0))
 }
 
+// --- Nettoyage des vieux brouillons ----------------------------------------------
+
+/// Brouillons non modifiés depuis `days` jours (au moins 1) avant `now`.
+/// La date d'un brouillon est celle de son dernier enregistrement.
+pub fn old_query(days: u32, now: i64) -> Result<String, String> {
+    if days == 0 {
+        return Err("Indiquez au moins 1 jour.".into());
+    }
+    let limit = now - i64::from(days) * 86_400;
+    Ok(format!("{DRAFTS_QUERY} and date:..@{limit}"))
+}
+
+#[derive(serde::Serialize, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct OldDrafts {
+    pub count: u32,
+    /// Date (secondes Unix) du plus ancien.
+    pub oldest: Option<i64>,
+}
+
+/// Requête des vieux brouillons, sauf ceux de `keep` (ouverts dans un onglet).
+fn old_query_keeping(days: u32, keep: &[String]) -> Result<String, String> {
+    let mut query = format!("({})", old_query(days, crate::outbox::now())?);
+    if !keep.is_empty() {
+        let open = keep.iter().map(|id| id_query(id)).collect::<Vec<_>>().join(" or ");
+        query = format!("{query} and not ({open})");
+    }
+    Ok(query)
+}
+
+fn count_of(query: &str) -> Result<u32, String> {
+    let out = notmuch(&["count", "--", query])?;
+    Ok(String::from_utf8_lossy(&out).trim().parse().unwrap_or(0))
+}
+
+/// Combien de brouillons seraient retirés, et la date du plus ancien.
+pub fn preview_old(days: u32, keep: &[String]) -> Result<OldDrafts, String> {
+    let query = old_query_keeping(days, keep)?;
+    let count = count_of(&query)?;
+    if count == 0 {
+        return Ok(OldDrafts::default());
+    }
+    #[derive(serde::Deserialize)]
+    struct Summary {
+        timestamp: i64,
+    }
+    let out = notmuch(&["search", "--format=json", "--output=summary", "--sort=oldest-first", "--limit=1", "--", &query])?;
+    let oldest = serde_json::from_slice::<Vec<Summary>>(&out).ok().and_then(|v| v.first().map(|s| s.timestamp));
+    Ok(OldDrafts { count, oldest })
+}
+
+/// Met les vieux brouillons à la corbeille (`+deleted -draft`, fichiers gardés :
+/// ils restent récupérables depuis la corbeille), en une seule commande même
+/// pour des milliers de brouillons. Renvoie leur nombre.
+pub fn trash_old(days: u32, keep: &[String]) -> Result<u32, String> {
+    let query = old_query_keeping(days, keep)?;
+    let count = count_of(&query)?;
+    if count > 0 {
+        notmuch(&["tag", "+deleted", "-draft", "--", &query])?;
+    }
+    Ok(count)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,5 +401,38 @@ esac"#,
         assert!(calls.contains("insert --folder=Work/Drafts --create-folder +draft -inbox -unread -new"), "{calls}");
         assert!(calls.contains("tag +deleted -draft -- id:\"draft-old@notmuchtauri\""), "{calls}");
         assert!(!calls.contains("tag +deleted -draft -- id:\"someone-else"), "{calls}");
+    }
+
+    #[test]
+    fn old_drafts_query_uses_the_last_save_date() {
+        assert_eq!(old_query(30, 10_000_000).unwrap(), format!("{DRAFTS_QUERY} and date:..@{}", 10_000_000 - 30 * 86_400));
+        assert!(old_query(0, 10_000_000).is_err());
+    }
+
+    #[test]
+    fn old_drafts_go_to_the_trash_except_open_ones() {
+        let mut env = isolated_home("drafts-cleanup");
+        let log = env.dir.join("notmuch.log");
+        let script = format!(
+            r#"echo "$@" >> '{log}'
+case "$*" in
+  count*) echo 2 ;;
+  *--output=summary*) echo '[{{"timestamp": 1700000000}}]' ;;
+esac"#,
+            log = log.display()
+        );
+        fake_notmuch(&mut env, &script);
+        let keep = vec!["open@x".to_string()];
+
+        assert_eq!(preview_old(30, &keep).unwrap(), OldDrafts { count: 2, oldest: Some(1_700_000_000) });
+        assert_eq!(trash_old(30, &keep).unwrap(), 2);
+        let calls = std::fs::read_to_string(&log).unwrap();
+        assert!(calls.contains("count -- (tag:draft and not tag:deleted and date:..@"), "{calls}");
+        let tag = calls.lines().find(|l| l.starts_with("tag ")).unwrap();
+        assert!(tag.starts_with("tag +deleted -draft -- (tag:draft and not tag:deleted and date:..@"), "{tag}");
+        assert!(tag.ends_with(") and not (id:\"open@x\")"), "brouillon ouvert touché : {tag}");
+        assert_eq!(calls.lines().filter(|l| l.starts_with("tag ")).count(), 1);
+        assert!(!calls.contains("rm ") && !calls.contains("insert"), "{calls}");
+        assert!(trash_old(0, &keep).is_err());
     }
 }

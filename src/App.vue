@@ -9,6 +9,7 @@ import MailingLists from "./components/MailingLists.vue";
 import NaturalSearch from "./components/NaturalSearch.vue";
 import OutboxView from "./components/OutboxView.vue";
 import ContactsView from "./components/ContactsView.vue";
+import DraftsCleanup from "./components/DraftsCleanup.vue";
 import { useKeyboardShortcuts } from "./composables/useKeyboardShortcuts";
 import { useHoverPreview } from "./composables/useHoverPreview";
 import { density, savedPane1, savedPane2, PANE_DEFAULTS, stepMailZoom, resetMailZoom } from "./composables/useUiPrefs";
@@ -246,6 +247,23 @@ function selectMessage(id: string) {
 
 // --- Brouillons ---
 const draftCount = ref(0);
+/** Brouillons ouverts dans un onglet de rédaction : le nettoyage n'y touche pas. */
+const openDraftIds = computed(() => openTabs.value.flatMap(t => t.type === 'COMPOSE' && t.draftId ? [t.draftId] : []));
+function onDraftsCleaned(count: number) {
+  if (count) { refreshDraftCount(); search(); }
+}
+/** Nettoyage automatique (réglage) : au démarrage puis une fois par jour. */
+let draftsCleanupTimer: ReturnType<typeof setInterval> | undefined;
+async function autoCleanDrafts() {
+  const days = config.value?.drafts_max_age_days;
+  if (!days || days < 1) return;
+  try {
+    const n = await invoke<number>('drafts_trash_old', { days, keep: openDraftIds.value });
+    if (n) console.info(`[brouillons] ${n} brouillon(s) de plus de ${days} jours mis à la corbeille`);
+  } catch (e) {
+    console.error('[brouillons] nettoyage automatique :', e);
+  }
+}
 let unlistenDrafts: UnlistenFn | null = null;
 async function refreshDraftCount() {
   try { draftCount.value = await invoke<number>('draft_count'); } catch { /* indicateur seulement */ }
@@ -360,6 +378,8 @@ onMounted(async () => {
   refreshOutboxCount();
   unlistenOutbox = await listen("outbox-changed", refreshOutboxCount);
   refreshDraftCount();
+  autoCleanDrafts();
+  draftsCleanupTimer = setInterval(autoCleanDrafts, 24 * 3600 * 1000);
   unlistenDrafts = await listen("drafts-changed", () => {
     refreshDraftCount();
     if (searchQuery.value === DRAFTS_QUERY) search();
@@ -649,6 +669,7 @@ function resetAutoSearchTimer() {
 // Nettoyage à la fermeture
 onUnmounted(() => {
   if (autoSearchTimer) clearTimeout(autoSearchTimer);
+  if (draftsCleanupTimer) clearInterval(draftsCleanupTimer);
 });
 
 const deleteThread = async ()=> {
@@ -1032,6 +1053,8 @@ async function scrollToSelectedMessage() {
 
         </div>
       </div>
+      <DraftsCleanup v-if="searchQuery === DRAFTS_QUERY" :open-draft-ids="openDraftIds"
+        :default-days="config?.drafts_max_age_days" @done="onDraftsCleaned" />
       <div ref="messageListRef"  class="flex-1 overflow-y-auto relative">
         <div v-if="isLoading" class="p-8 text-center text-gray-500 dark:text-zinc-400">Recherche…</div>
         <div v-else-if="error" class="p-8 text-center text-red-500">{{ error }}</div>
