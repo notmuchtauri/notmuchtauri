@@ -344,6 +344,11 @@ pub fn build_message(payload: EmailPayload, draft: Option<&DraftMeta>) -> Result
 
             if output.status.success() {
                 multipart = multipart.singlepart(Attachment::new(file_name.clone()).body(output.stdout, mime_type(&file_name)?));
+            } else {
+                return Err(format!(
+                    "Erreur d'extraction de la PJ {} depuis notmuch (part {})",
+                    file_name, att.part_id
+                ));
             }
         }
     }
