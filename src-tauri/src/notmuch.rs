@@ -425,15 +425,29 @@ impl NotMuchWrapper {
             _ => "--reply-to=all",
         };
 
-        // Appel à notmuch reply (assure-toi que notmuch est dans le PATH)
-        let output = Command::new("notmuch")
+        // notmuch reply tourne deux fois : en JSON pour les en-têtes de la
+        // réponse, en texte pour le corps cité. Les deux processus sont lancés
+        // ensemble — les sorties et le parsing sont ceux du code séquentiel
+        // d'avant, seule la latence change (le max des deux au lieu de la somme).
+        let json_child = Command::new("notmuch")
             .args([
                 "reply",
                 "--format=json",
                 reply_to_arg,
                 &id_query(&message_id),
             ])
-            .output()
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Erreur d'exécution de notmuch: {}", e))?;
+        let body_child = Command::new("notmuch")
+            .args(["reply", reply_to_arg, &id_query(&message_id)])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Erreur d'exécution de notmuch: {}", e))?;
+        let output = json_child
+            .wait_with_output()
             .map_err(|e| format!("Erreur d'exécution de notmuch: {}", e))?;
 
         if !output.status.success() {
@@ -470,13 +484,11 @@ impl NotMuchWrapper {
             }
         }
 
-        // Récupération de la version textuelle générée par default de notmuch
-        // Alternative: tu peux utiliser "notmuch reply --format=default" pour récupérer le texte pur directement
-        // ou reconstruire un beau body toi-même à partir de "original".
-        // Pour l'exemple, on va appeler une 2e fois sans format=json pour obtenir le texte cité pré-généré :
-        let body_output = Command::new("notmuch")
-            .args(["reply", reply_to_arg, &id_query(&message_id)])
-            .output()
+        // Deuxième sortie lancée en même temps que la première : le texte cité
+        // pré-généré par notmuch (attribution + lignes préfixées « > »), plus
+        // fidèle à ce que notmuch produit qu'une réécriture depuis le JSON.
+        let body_output = body_child
+            .wait_with_output()
             .map_err(|e| e.to_string())?;
 
         let full_text = String::from_utf8_lossy(&body_output.stdout);
@@ -886,6 +898,9 @@ fi"#,
         assert_eq!(forward.in_reply_to, "");
         assert_eq!(forward.references, "<root@example.org>");
         assert_eq!(forward.subject, "Fwd: Rapport");
+        // Le corps cité vient bien du second notmuch reply (texte pré-généré).
+        assert_eq!(reply.body, "> Bonjour\n");
+        assert_eq!(forward.body, "> Bonjour\n");
     }
 
     #[test]
