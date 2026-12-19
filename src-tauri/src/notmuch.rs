@@ -297,7 +297,7 @@ impl NotMuchWrapper {
                 "show",
                 "--format=raw",
                 &format!("--part={}", part_id),
-                &format!("id:{}", message_id),
+                &id_query(message_id),
             ])
             .output()
             .map_err(|e| format!("Erreur d'exécution notmuch: {}", e))?;
@@ -319,7 +319,7 @@ impl NotMuchWrapper {
                 "show",
                 "--format=raw",
                 &format!("--part={}", part_id),
-                &format!("id:{}", message_id),
+                &id_query(message_id),
             ])
             .output()
             .map_err(|e| format!("Erreur lors de l'appel à notmuch: {}", e))?;
@@ -351,7 +351,11 @@ impl NotMuchWrapper {
         };
 
         let tag_arg = format!("{}{}", prefix, tag);
-        let id_arg = format!("thread:{}", thread_ids.join(" thread:"));
+        // `thread:a thread:b` (AND implicite) ne matche aucun message quand
+        // deux fils sont sélectionnés : c'est bien « ou » qu'il faut, comme
+        // pour la sourdine (rules::threads_query), qui valide aussi les ids.
+        let ids: Vec<String> = thread_ids.iter().map(|id| id.to_string()).collect();
+        let id_arg = crate::rules::threads_query(&ids)?;
         let output = Command::new("notmuch")
             .args(["tag", &tag_arg, "--", &id_arg])
             .output()
@@ -389,7 +393,7 @@ impl NotMuchWrapper {
         };
 
         let tag_arg = format!("{}{}", prefix, tag);
-        let id_arg = format!("id:{}", message_id);
+        let id_arg = id_query(message_id);
 
         // On exécute: notmuch tag +tag_name -- id:message_id
         // Le "--" sécurise la commande au cas où le tag ou l'ID commence par un tiret
@@ -427,7 +431,7 @@ impl NotMuchWrapper {
                 "reply",
                 "--format=json",
                 reply_to_arg,
-                &format!("id:{}", message_id),
+                &id_query(&message_id),
             ])
             .output()
             .map_err(|e| format!("Erreur d'exécution de notmuch: {}", e))?;
@@ -471,7 +475,7 @@ impl NotMuchWrapper {
         // ou reconstruire un beau body toi-même à partir de "original".
         // Pour l'exemple, on va appeler une 2e fois sans format=json pour obtenir le texte cité pré-généré :
         let body_output = Command::new("notmuch")
-            .args(["reply", reply_to_arg, &format!("id:{}", message_id)])
+            .args(["reply", reply_to_arg, &id_query(&message_id)])
             .output()
             .map_err(|e| e.to_string())?;
 
@@ -902,6 +906,33 @@ fi"#,
 
         fake_notmuch(&mut env, "echo 'database locked' >&2; exit 1");
         assert!(NotMuchWrapper::mark_original("root@example.org", "passed").unwrap_err().contains("database locked"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn modify_thread_tag_tags_each_selected_thread() {
+        use crate::test_support::{fake_notmuch, isolated_home};
+        let mut env = isolated_home("thread-tag");
+        let log = env.dir.join("args.log");
+        fake_notmuch(&mut env, &format!(r#"printf '%s|' "$@" > '{}'"#, log.display()));
+        NotMuchWrapper::modify_thread_tag(vec!["deadbeef", "cafe1234"], "deleted", "add").unwrap();
+        // « or », pas d'AND implicite : deux fils sélectionnés sont bien tagués.
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap(),
+            r#"tag|+deleted|--|thread:deadbeef or thread:cafe1234|"#
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn modify_thread_tag_rejects_invalid_thread_ids() {
+        use crate::test_support::{fake_notmuch, isolated_home};
+        let mut env = isolated_home("thread-tag-invalid");
+        let log = env.dir.join("args.log");
+        fake_notmuch(&mut env, &format!(r#"printf '%s|' "$@" > '{}'"#, log.display()));
+        assert!(NotMuchWrapper::modify_thread_tag(vec!["deadbeef", "a b"], "deleted", "add").is_err());
+        assert!(NotMuchWrapper::modify_thread_tag(vec!["deadbeef", "thread:x or tag:inbox"], "deleted", "add").is_err());
+        assert!(!log.exists(), "notmuch must not run for an invalid thread id");
     }
 
     #[test]

@@ -216,7 +216,7 @@ fn get_message_part_bytes_returns_raw_binary() {
     // Non-UTF-8 bytes must survive the IPC round trip untouched.
     fake_notmuch(
         &mut env,
-        r#"[ "$3" = "--part=3" ] && [ "$4" = "id:m@x" ] && printf '%%PDF-\377\000\001' || exit 1"#,
+        r#"[ "$3" = "--part=3" ] && [ "$4" = "id:\"m@x\"" ] && printf '%%PDF-\377\000\001' || exit 1"#,
     );
     let body = get_ipc_response(
         &webview(),
