@@ -128,7 +128,6 @@ L'écosystème `notmuch`/`msmtp`/`mbsync` offre une puissance, une vitesse et un
 
 | ID | Description | Impact |
 |----|-------------|--------|
-| T-05 | Parsing `.mbsyncrc` dupliqué (`idle.rs` / `config.rs`) | Maintenabilité |
 | T-06 | Email par défaut `barais@irisa.fr` hardcodé dans `config.rs` | Utilisabilité pour tout autre utilisateur |
 | T-07 | `notmuch_ext.rs` prototype non exposé et obsolète | Confusion, code mort |
 
