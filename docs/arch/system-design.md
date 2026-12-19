@@ -167,7 +167,7 @@ La configuration est lue/écrite dans `~/.config/notmuchtauri/config.json` via `
 | Langage frontend | TypeScript | ~6.0 |
 | Build tool | Vite | 8.x |
 | CSS | Tailwind CSS | 4.x |
-| Éditeur HTML | TipTap | 3.x (+ Quill legacy, voir T-08) |
+| Éditeur HTML | TipTap | 3.x |
 | HTTP client (Rust) | tauri-plugin-http (reqwest) | 2.x |
 | MIME builder | lettre | 0.11 |
 | IMAP IDLE | async-imap + async-tls | 0.11 / 0.13 |

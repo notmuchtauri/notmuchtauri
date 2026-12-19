@@ -352,8 +352,7 @@
           </div>
         </div>
 
-        <!-- INSÉRER ICI VOTRE COMPOSANT AI Copilot -->
-        <AiCopilot v-if="config?.llm && config?.llm.api_key && config?.llm.api_url && config?.llm.model" 
+        <AiCopilot v-if="config?.llm && config?.llm.api_key && config?.llm.api_url && config?.llm.model"
         layout="vertical" 
         @insert-text="handleAiInsertion" :email-context="form.body" :selection="editorSelection" />
 
@@ -1326,12 +1325,6 @@ const addAttachments = async () => {
   }
 }
 
-/**
- * Updates the editor content using the Quill API
- * @param text The text to set in the editor
- */
-
-
 const removeAttachment = (index: number) => {
   attachments.value.splice(index, 1)
 }
@@ -1926,7 +1919,7 @@ const applyCorrection = (replacementValue: string) => {
   checkSpelling()
 }
 
-// Pour l'intégration AI Copilot (Remplacement de la méthode Quill)
+// Pour l'intégration AI Copilot :
 // Si la réponse a été demandée sur une sélection, elle remplace cette sélection,
 // à condition que le texte n'ait pas changé entre-temps ; sinon insertion au curseur.
 const handleAiInsertion = (aiText: string, selection: CopilotSelection | null = null) => {
