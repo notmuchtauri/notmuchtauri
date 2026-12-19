@@ -22,6 +22,7 @@ mod contacts;
 mod ldap;
 mod carddav;
 mod secret;
+mod trash;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -263,8 +264,23 @@ async fn drafts_trash_old<R: tauri::Runtime>(app: tauri::AppHandle<R>, days: u32
     let n = tauri::async_runtime::spawn_blocking(move || drafts::trash_old(days, &keep)).await.map_err(|e| e.to_string())??;
     if n > 0 {
         let _ = tauri::Emitter::emit(&app, "drafts-changed", ());
+        let _ = tauri::Emitter::emit(&app, "trash-changed", ());
     }
     Ok(n)
+}
+
+/// Nombre de messages dans la corbeille (barre latérale).
+#[tauri::command]
+async fn trash_count() -> Result<u32, String> {
+    tauri::async_runtime::spawn_blocking(trash::count).await.map_err(|e| e.to_string())?
+}
+
+/// Vide la corbeille : suppression définitive des messages `deleted`.
+#[tauri::command]
+async fn trash_empty<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<trash::EmptyReport, String> {
+    let report = tauri::async_runtime::spawn_blocking(trash::empty).await.map_err(|e| e.to_string())??;
+    let _ = tauri::Emitter::emit(&app, "trash-changed", ());
+    Ok(report)
 }
 
 /// Number of drafts (sidebar).
@@ -1020,6 +1036,8 @@ pub fn run() {
             draft_count,
             drafts_old_preview,
             drafts_trash_old,
+            trash_count,
+            trash_empty,
             natural_search,
             translate_message,
             outbox_list,
