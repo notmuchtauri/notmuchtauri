@@ -116,7 +116,7 @@ mod tests {
         let bin = env.dir.join("bin");
         fs::create_dir_all(&bin).unwrap();
         let exe = bin.join("notmuch");
-        fs::write(&exe, "#!/bin/sh\n[ \"$3\" = \"--part=7\" ] && [ \"$4\" = \"id:m1@x\" ] && printf 'PDFDATA'\n").unwrap();
+        fs::write(&exe, "#!/bin/sh\n[ \"$3\" = \"--part=7\" ] && [ \"$4\" = \"id:\\\"m1@x\\\"\" ] && printf 'PDFDATA'\n").unwrap();
         fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
         let path = std::env::join_paths(
             std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())),

@@ -337,7 +337,7 @@ pub fn build_message(payload: EmailPayload, draft: Option<&DraftMeta>) -> Result
                     "show",
                     "--format=raw",
                     &format!("--part={}", att.part_id),
-                    &format!("id:{}", att.message_id),
+                    &crate::notmuch::id_query(&att.message_id),
                 ])
                 .output()
                 .map_err(|e| format!("Erreur lors de l'appel à notmuch: {}", e))?;
