@@ -28,7 +28,7 @@ mod test_support;
 #[cfg(test)]
 mod ipc_tests;
 use config::{AppConfig, ConfigManager};
-use folder_scan::{FolderNode,FolderScanner};
+use folder_scan::{FolderNode,FolderScanner,root_name};
 use msmtp::{EmailPayload, MSMTPWrapper};
 use notmuch::{AddressMatch, Message, NotMuchWrapper, ReplyData};
 use crate::{idle::start_imap_idle_daemons, llm::LLMWrapper, notmuch::{SearchResult, ThreadDto}};
@@ -85,8 +85,8 @@ fn scan_mail_folders_blocking(notmuchroot: &str, rootpaths: Vec<String>) -> Resu
 
     for root_path in rootpaths {
         let path = Path::new(&root_path);
-        let mut root1= FolderNode {
-            name: root_path.replace(notmuchroot, "").replace("/", ""),
+        let mut root1 = FolderNode {
+            name: root_name(&root_path, notmuchroot),
             path: root_path.clone(),
             is_maildir: false,
             children: Vec::new(),
