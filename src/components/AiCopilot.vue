@@ -332,12 +332,9 @@ const sendMessage = async () => {
   
   try {
     const aiResponse: string = await invoke('ask_llm', {
-      prompt: text,
-      context: selection ? selection.text : props.emailContext,
-      apiUrl: llmConf.api_url,
-      apiKey: llmConf.api_key,
-      model: llmConf.model || "gpt-3.5-turbo"
-    })
+    prompt: text,
+    context: selection ? selection.text : props.emailContext,
+  })
 
     chatHistory.value.push({ role: 'assistant', content: aiResponse, selection })
   } catch (error) {

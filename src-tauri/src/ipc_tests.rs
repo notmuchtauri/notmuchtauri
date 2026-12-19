@@ -162,6 +162,33 @@ fn save_config_rejects_malformed_payload() {
     assert!(err.as_str().unwrap_or_default().contains("config"), "{err}");
 }
 
+#[test]
+fn llm_api_key_never_reaches_the_frontend_and_survives_saves() {
+    let env = isolated_home("ipc-llm-key");
+    let wv = webview();
+    let file = Path::new(&env.dir).join(".config/notmuchtauri/config.json");
+    let llm = json!({ "api_url": "https://api.example.com/v1/chat/completions", "api_key": "sk-secret", "model": "gpt-test" });
+    invoke(&wv, "save_config", json!({ "config": { "limit": 50, "llm": llm } })).unwrap();
+
+    // get_config masks a non-empty key, the file keeps the real one.
+    let cfg = invoke(&wv, "get_config", json!({})).unwrap();
+    assert_eq!(cfg["llm"]["api_key"], crate::config::MASKED_API_KEY);
+    let stored: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(stored["llm"]["api_key"], "sk-secret");
+
+    // The Settings window saves the masked key back: the stored one is kept.
+    invoke(&wv, "save_config", json!({ "config": cfg })).unwrap();
+    let stored: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(stored["llm"]["api_key"], "sk-secret");
+
+    // A new key replaces the stored one (and is masked on the way out).
+    let llm = json!({ "api_url": "https://api.example.com/v1/chat/completions", "api_key": "sk-new", "model": "gpt-test" });
+    invoke(&wv, "save_config", json!({ "config": { "limit": 50, "llm": llm } })).unwrap();
+    let stored: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(stored["llm"]["api_key"], "sk-new");
+    assert_eq!(invoke(&wv, "get_config", json!({})).unwrap()["llm"]["api_key"], crate::config::MASKED_API_KEY);
+}
+
 #[cfg(unix)]
 #[test]
 fn search_messages_maps_notmuch_output() {

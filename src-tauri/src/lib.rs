@@ -36,13 +36,28 @@ use std::path::Path;
 
 #[tauri::command]
 fn get_config() -> Result<AppConfig, String> {
-    ConfigManager::load().map_err(|e| e.to_string())
+    let mut config = ConfigManager::load().map_err(|e| e.to_string())?;
+    // The API key never reaches the frontend: a masked marker stands in for
+    // it (non-empty, so "AI configured" checks keep working).
+    if let Some(llm) = config.llm.as_mut() {
+        if llm.api_key.as_deref().is_some_and(|k| !k.is_empty()) {
+            llm.api_key = Some(config::MASKED_API_KEY.to_string());
+        }
+    }
+    Ok(config)
 }
 
 #[tauri::command]
 fn save_config(mut config: AppConfig) -> Result<(), String> {
     for rule in config.rules.iter().flatten() {
         rules::validate(rule)?;
+    }
+    // The Settings window sends the masked key back when it was not changed:
+    // restore the stored one instead of overwriting it with the marker.
+    if let Some(llm) = config.llm.as_mut() {
+        if llm.api_key.as_deref() == Some(config::MASKED_API_KEY) {
+            llm.api_key = ConfigManager::load().ok().and_then(|c| c.llm.and_then(|l| l.api_key));
+        }
     }
     // Favorite lists are changed from the Listes panel: a config without them
     // (the Settings window) keeps the stored ones.
@@ -537,17 +552,12 @@ async fn send_ics_email(
 }
 
 
+/// The prompt and its context come from the frontend; the URL, key and model
+/// are read on the backend side and never sent by the frontend.
 #[tauri::command]
-async fn ask_llm(
-    prompt: String,
-    context: String,
-    api_url: String,
-    api_key: String,
-    model: String,
-) -> Result<String, String> {
-    LLMWrapper::ask_llm(prompt, context, api_url, api_key, model)
-        .await
-        .map_err(|e| e.to_string())
+async fn ask_llm(prompt: String, context: String) -> Result<String, String> {
+    let (url, key, model) = llm_settings()?;
+    LLMWrapper::ask_llm(prompt, context, url, key, model).await
 }
 
 /// URL, key and model of the configured LLM, read on the backend side.

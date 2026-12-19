@@ -93,6 +93,10 @@ pub struct LlmConfig {
     pub model: Option<String>,
 }
 
+/// Ce que `get_config` renvoie à la place de la clé : elle ne quitte jamais le
+/// backend. `save_config` remplace ce marqueur par la clé enregistrée.
+pub const MASKED_API_KEY: &str = "••••••••";
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct MaildirStoreConfig {
     pub name: String,
