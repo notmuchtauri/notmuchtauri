@@ -73,14 +73,21 @@ fn save_config(mut config: AppConfig) -> Result<(), String> {
 
 /// Fonction principale pour scanner un ou plusieurs chemins racines
 #[tauri::command]
- fn scan_mail_folders(notmuchroot: &str, rootpaths: Vec<&str>) -> Result<Vec<FolderNode>, String> {
+async fn scan_mail_folders(notmuchroot: String, rootpaths: Vec<String>) -> Result<Vec<FolderNode>, String> {
+    // Recursive walk of the maildir: never on the main thread.
+    tauri::async_runtime::spawn_blocking(move || scan_mail_folders_blocking(&notmuchroot, rootpaths))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn scan_mail_folders_blocking(notmuchroot: &str, rootpaths: Vec<String>) -> Result<Vec<FolderNode>, String> {
     let mut roots = Vec::new();
 
     for root_path in rootpaths {
-        let path = Path::new(root_path);
+        let path = Path::new(&root_path);
         let mut root1= FolderNode {
-            name: root_path.to_string().replace(notmuchroot, "").replace("/", ""),
-            path: root_path.to_string(),
+            name: root_path.replace(notmuchroot, "").replace("/", ""),
+            path: root_path.clone(),
             is_maildir: false,
             children: Vec::new(),
         };
@@ -109,14 +116,16 @@ fn save_config(mut config: AppConfig) -> Result<(), String> {
 
 
 #[tauri::command]
-fn search_messages(
+async fn search_messages(
     query: String,
     limit: Option<u32>,
     sort: Option<String>,
     offset: Option<i32>
 ) -> Result<SearchResult, String> {
-    let sort_ref = sort.as_deref();
-    let raw_data = NotMuchWrapper::search(&query, limit, sort_ref,offset).map_err(|e| e.to_string())?;
+    // Two notmuch subprocesses: never on the main thread.
+    tauri::async_runtime::spawn_blocking(move || {
+        let sort_ref = sort.as_deref();
+        let raw_data = NotMuchWrapper::search(&query, limit, sort_ref,offset).map_err(|e| e.to_string())?;
 
 
      let flattened_messages = raw_data.messages
@@ -142,23 +151,33 @@ fn search_messages(
         .collect();
         let res =         SearchResult { messages: flattened_messages, total: raw_data.total };
     Ok(res)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn get_message_details(id: String,exclude:bool) -> Result<Vec<ThreadDto>, String> {
-    NotMuchWrapper::get_thread_details(&id,exclude).map_err(|e| e.to_string())
+async fn get_message_details(id: String, exclude: bool) -> Result<Vec<ThreadDto>, String> {
+    tauri::async_runtime::spawn_blocking(move || NotMuchWrapper::get_thread_details(&id, exclude).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn get_message_part(message_id: &str, part_id: u32) -> Result<String, String> {
-    NotMuchWrapper::get_message_part(message_id, part_id).map_err(|e| e.to_string())
+async fn get_message_part(message_id: String, part_id: u32) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || NotMuchWrapper::get_message_part(&message_id, part_id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 
 /// Writes the attachment to a private temp dir and opens it with the default app.
 #[tauri::command]
-fn open_message_part(app: tauri::AppHandle, message_id: &str, part_id: u32, filename: &str) -> Result<(), String> {
+async fn open_message_part(app: tauri::AppHandle, message_id: String, part_id: u32, filename: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    let path = attachments::materialize_part(message_id, part_id, filename)?;
+    let path = tauri::async_runtime::spawn_blocking(move || attachments::materialize_part(&message_id, part_id, &filename))
+        .await
+        .map_err(|e| e.to_string())??;
     app.opener()
         .open_path(path.to_string_lossy(), None::<&str>)
         .map_err(|e| format!("Impossible d'ouvrir {}: {}", path.display(), e))
@@ -175,22 +194,37 @@ fn default_dialog_dir(app: tauri::AppHandle) -> Option<String> {
 
 /// Raw bytes of a MIME part, sent without base64 (the frontend gets an ArrayBuffer).
 #[tauri::command]
-fn get_message_part_bytes(message_id: &str, part_id: u32) -> Result<tauri::ipc::Response, String> {
-    NotMuchWrapper::extract_part_bytes(message_id, part_id).map(tauri::ipc::Response::new)
+async fn get_message_part_bytes(message_id: String, part_id: u32) -> Result<tauri::ipc::Response, String> {
+    let bytes = tauri::async_runtime::spawn_blocking(move || NotMuchWrapper::extract_part_bytes(&message_id, part_id))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[tauri::command]
-fn save_message_part(message_id: &str, part_id: u32, output_path: &str) -> Result<(), String> {
-    NotMuchWrapper::save_message_part(message_id, part_id, output_path).map_err(|e| e.to_string())
+async fn save_message_part(message_id: String, part_id: u32, output_path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || NotMuchWrapper::save_message_part(&message_id, part_id, &output_path))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn modify_message_tag(message_id: &str, tag: &str, action: &str) -> Result<(), String> {
-    NotMuchWrapper::modify_message_tag(message_id, tag, action).map_err(|e| e.to_string())
+async fn modify_message_tag(message_id: String, tag: String, action: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || NotMuchWrapper::modify_message_tag(&message_id, &tag, &action))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
-fn modify_thread_tag(thread_ids: Vec<&str>, tag: &str, action: &str) -> Result<(), String> {
-    NotMuchWrapper::modify_thread_tag(thread_ids, tag, action).map_err(|e| e.to_string())
+async fn modify_thread_tag(thread_ids: Vec<String>, tag: String, action: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let ids: Vec<&str> = thread_ids.iter().map(String::as_str).collect();
+        NotMuchWrapper::modify_thread_tag(ids, &tag, &action)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
 }
 
 #[derive(serde::Serialize)]
@@ -331,26 +365,37 @@ async fn outbox_cancel(app: tauri::AppHandle, id: String) -> Result<(), String> 
 }
 
 #[tauri::command]
-fn get_reply_data(
+async fn get_reply_data(
     message_id: String,
     reply_mode: String,
     message: Message,
 ) -> Result<ReplyData, String> {
-    NotMuchWrapper::get_reply_data(message_id, reply_mode, message).map_err(|e| e.to_string())
+    // notmuch reply runs twice: never on the main thread.
+    tauri::async_runtime::spawn_blocking(move || NotMuchWrapper::get_reply_data(message_id, reply_mode, message))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
 async fn lookup_address(query: String, limit: usize) -> Result<Vec<AddressMatch>, String> {
     let query = query.trim().to_string();
-    // 1. The user's contacts, then the cached book (people the user writes to).
-    let mut matches = contacts::lookup(&query, limit);
-    for m in address_book::lookup(&query, limit).unwrap_or_default() {
-        if matches.len() >= limit {
-            break;
+    // 1. The user's contacts, then the cached book (people the user writes to):
+    // both touch the filesystem (and the book spawns notmuch), never the async runtime.
+    let query_for_book = query.clone();
+    let mut matches = tauri::async_runtime::spawn_blocking(move || {
+        let mut matches = contacts::lookup(&query_for_book, limit);
+        for m in address_book::lookup(&query_for_book, limit).unwrap_or_default() {
+            if matches.len() >= limit {
+                break;
+            }
+            if !matches.iter().any(|x| x.email.eq_ignore_ascii_case(&m.email)) {
+                matches.push(m);
+            }
         }
-        if !matches.iter().any(|x| x.email.eq_ignore_ascii_case(&m.email)) {
-            matches.push(m);
-        }
-    }
+        matches
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     // 2. From 3 characters: the LDAP directory and notmuch-addrlookup (people who
     //    only wrote to the user), side by side; shorter prefixes are too slow.
     if matches.len() < limit && query.chars().count() >= 3 {
@@ -456,7 +501,12 @@ fn contacts_dir() -> Result<String, String> {
 /// Returns false when the reply was queued in the outbox (no network).
 #[tauri::command]
 async fn reply_to_invitation(message_id: String, part_id: u32, partstat: ics::PartStat) -> Result<bool, String> {
-    let bytes = NotMuchWrapper::extract_part_bytes(&message_id, part_id)?;
+    let bytes = tauri::async_runtime::spawn_blocking({
+        let message_id = message_id.clone();
+        move || NotMuchWrapper::extract_part_bytes(&message_id, part_id)
+    })
+        .await
+        .map_err(|e| e.to_string())??;
     let request = String::from_utf8_lossy(&bytes).into_owned();
     let inv = ics::parse_invitation(&request).ok_or("Invitation illisible")?;
     let organizer = inv.organizer.clone().ok_or("L'invitation n'indique pas d'organisateur")?;
