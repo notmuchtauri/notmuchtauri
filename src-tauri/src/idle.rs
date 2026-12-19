@@ -15,47 +15,65 @@ use crate::mbsync_config::{self, ImapAccount};
 // ---------------------------------------------------------
 
 async fn get_password(account: &ImapAccount) -> Result<String, String> {
-    if let Some(pass) = &account.pass {
-        return Ok(pass.clone());
+    let password = crate::secret::resolve(account.pass.as_deref(), account.pass_cmd.as_deref()).await?;
+    if password.is_empty() {
+        return Err("Aucune directive Pass ou PassCmd configurée.".into());
     }
+    Ok(password)
+}
 
-    if let Some(pass_cmd) = &account.pass_cmd {
-        let output = Command::new("sh")
-            .arg("-c")
-            .arg(pass_cmd)
-            .output()
-            .await
-            .map_err(|e| format!("Erreur exécution shell: {}", e))?;
-
-        if output.status.success() {
-            let pass = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            return Ok(pass);
-        } else {
-            return Err("PassCmd a échoué.".into());
-        }
-    }
-
-    Err("Aucune directive Pass ou PassCmd configurée.".into())
+/// GNU parallel est là ? (`sem` sérialise les synchronisations, même file que
+/// `trash::reindex` pour notmuch).
+async fn has_sem() -> bool {
+    Command::new("sh")
+        .args(["-c", "command -v sem"])
+        .status()
+        .await
+        .map(|s| s.success())
+        .unwrap_or(false)
 }
 
 async fn trigger_sync(account_name: &str, app_handle: &AppHandle) {
     println!("[IDLE: {}] ⚡ Lancement de la synchronisation mbsync + notmuch...", account_name);
-    
-    let sync_cmd = "sem --fg -j 1 --id mbsync '/usr/bin/mbsync -L' ".to_string() + account_name + " ; sem -j 1 --fg --id notmuch '/usr/bin/notmuch new --quiet'";
-    println!("[IDLE: {}] 🔄 Commande de synchronisation: {}", account_name, sync_cmd);
+
     // Revision before indexing: the rules then only see what this sync adds.
     let revision = tauri::async_runtime::spawn_blocking(crate::rules::current_revision)
         .await
         .map_err(|e| e.to_string())
         .and_then(|r| r);
-    let status = Command::new("sh")
-        .arg("-c")
-        .arg(sync_cmd)
-        .status()
-        .await;
 
-    if let Ok(s) = status {
-        if s.success() {
+    // Pas de shell : le nom du compte est un argument, jamais interpolé dans
+    // une commande. mbsync d'abord, puis notmuch new même si mbsync échoue
+    // (réseau coupé), comme avec l'ancienne commande `sh -c "… ; …"`.
+    let sem = has_sem().await;
+    let mbsync_status = if sem {
+        Command::new("sem")
+            .args(["--fg", "-j", "1", "--id", "mbsync", "mbsync", "-L", account_name])
+            .status()
+            .await
+    } else {
+        Command::new("mbsync").arg("-L").arg(account_name).status().await
+    };
+    match mbsync_status {
+        Ok(s) if s.success() => {}
+        Ok(s) => eprintln!(
+            "[IDLE: {}] ❌ mbsync a échoué (code {}).",
+            account_name,
+            s.code().map(|c| c.to_string()).unwrap_or_else(|| "signal".into())
+        ),
+        Err(e) => eprintln!("[IDLE: {}] ❌ mbsync impossible à lancer : {}", account_name, e),
+    }
+    let index_status = if sem {
+        Command::new("sem")
+            .args(["--fg", "-j", "1", "--id", "notmuch", "notmuch", "new", "--quiet"])
+            .status()
+            .await
+    } else {
+        Command::new("notmuch").args(["new", "--quiet"]).status().await
+    };
+
+    match index_status {
+        Ok(s) if s.success() => {
             match revision {
                 Ok(rev) => {
                     apply_rules(account_name, rev).await;
@@ -67,9 +85,13 @@ async fn trigger_sync(account_name: &str, app_handle: &AppHandle) {
             crate::outbox_daemon::flush(app_handle).await;
             println!("[IDLE: {}] ✅ Synchro terminée. Émission de l'événement Vue.js.", account_name);
             let _ = app_handle.emit("mail-synced", account_name);
-        } else {
-            eprintln!("[IDLE: {}] ❌ Échec de la commande de synchronisation.", account_name);
         }
+        Ok(s) => eprintln!(
+            "[IDLE: {}] ❌ notmuch new a échoué (code {}).",
+            account_name,
+            s.code().map(|c| c.to_string()).unwrap_or_else(|| "signal".into())
+        ),
+        Err(e) => eprintln!("[IDLE: {}] ❌ notmuch impossible à lancer : {}", account_name, e),
     }
 }
 
@@ -167,6 +189,9 @@ async fn start_idle_worker(account: ImapAccount, app_handle: AppHandle) {
             },
             Err((e, _unauth_client)) => {
                 eprintln!("[IDLE: {}] ❌ Erreur Login: {}. Pause 60s.", acc_name, e);
+                // Mot de passe refusé : la prochaine tentative redemande
+                // à la commande (PassCmd) plutôt que de réutiliser le cache.
+                crate::secret::forget(account.pass_cmd.as_deref());
                 time::sleep(Duration::from_secs(60)).await;
                 continue;
             }
