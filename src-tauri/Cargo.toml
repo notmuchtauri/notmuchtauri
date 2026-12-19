@@ -1,6 +1,6 @@
 [package]
 name = "notmuchtauri"
-version = "0.1.4"
+version = "0.1.5"
 description = "Fast, lightweight email client built on notmuch, mbsync and msmtp"
 authors = ["Olivier Barais"]
 edition = "2021"
