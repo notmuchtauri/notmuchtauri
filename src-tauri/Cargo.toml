@@ -1,8 +1,8 @@
 [package]
 name = "notmuchtauri"
 version = "0.1.4"
-description = "A Tauri App"
-authors = ["you"]
+description = "Fast, lightweight email client built on notmuch, mbsync and msmtp"
+authors = ["Olivier Barais"]
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

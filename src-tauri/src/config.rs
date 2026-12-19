@@ -31,8 +31,6 @@ pub struct ShortcutConfig {
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct AppConfig {
-//    pub root_mail_dir: Option<String>,
-//    pub default_path: Option<String>,
     pub root_mail_dir: Option<String>,
     pub mbsyncrc_path: Option<String>,
     pub msmtprc_path: Option<String>,
@@ -108,8 +106,6 @@ pub struct MaildirStoreConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-//            root_mail_dir: Some("~/mail".to_string()),
-//            default_path: Some("".to_string()),
             root_mail_dir: Some("~/mail".to_string()),
 
             mbsyncrc_path: None,
@@ -215,69 +211,7 @@ pub(crate) fn resolve_config_path(custom_path: &Option<String>, default_filename
         None
     }
 
-    /// Lit et parse le fichier ~/.msmtprc pour extraire les comptes et le compte par défaut
-   /*  fn parse_msmtprc() -> (Vec<AccountConfig>, Option<String>) {
-        let mut accounts = Vec::new();
-        let mut default_account = None;
-
-        if let Some(mut home) = dirs::home_dir() {
-            home.push(".msmtprc");
-
-            if let Ok(content) = fs::read_to_string(home) {
-                let mut current_id = String::new();
-                let mut current_email = String::new();
-
-                // Fonction utilitaire pour sauvegarder le compte en cours de lecture
-                let mut save_current_account = |id: &mut String, email: &mut String| {
-                    if !id.is_empty() && !email.is_empty() {
-                        accounts.push(AccountConfig {
-                            id: id.clone(),
-                            label: id.clone(), // Le label est l'ID par défaut
-                            email: email.clone(),
-                            sent_folder: None, drafts_folder: None, signature: None,
-                            is_default: None,
-                        });
-                        *id = String::new();
-                        *email = String::new();
-                    }
-                };
-
-                for line in content.lines() {
-                    let line = line.trim();
-                    if line.is_empty() || line.starts_with('#') {
-                        continue;
-                    }
-
-                    // Cherche la déclaration du compte par défaut "account default : irisa"
-                    if line.starts_with("account default") {
-                        if let Some(idx) = line.find(':') {
-                            default_account = Some(line[idx + 1..].trim().to_string());
-                        }
-                    } 
-                    // Cherche un nouveau compte "account irisa"
-                    else if line.starts_with("account ") {
-                        let parts: Vec<&str> = line.split_whitespace().collect();
-                        if parts.len() >= 2 {
-                            save_current_account(&mut current_id, &mut current_email);
-                            current_id = parts[1].to_string();
-                        }
-                    } 
-                    // Cherche l'adresse email d'expédition "from user@example.org"
-                    else if line.starts_with("from ") {
-                        let parts: Vec<&str> = line.split_whitespace().collect();
-                        if parts.len() >= 2 {
-                            current_email = parts[1].to_string();
-                        }
-                    }
-                }
-                // N'oublie pas d'enregistrer le tout dernier bloc de compte lu
-                save_current_account(&mut current_id, &mut current_email);
-            }
-        }
-
-        (accounts, default_account)
-    }*/
-       /// Parse le fichier .msmtprc pour extraire les comptes
+    /// Parse le fichier .msmtprc pour extraire les comptes et le compte par défaut
     fn parse_msmtprc(file_path: Option<PathBuf>) -> (Vec<AccountConfig>, Option<String>) {
         let mut accounts = Vec::new();
         let mut default_account = None;
